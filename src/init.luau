@@ -17,6 +17,7 @@ local Addons = require(script.Internal.Addons)
 local Config = require(script.Internal.Config)
 local Budget = require(script.Internal.Budget)
 local LeaderboardDiagnostics = require(script.Internal.LeaderboardDiagnostics)
+local Runtime = require(script.Internal.Runtime)
 -- Named BigMath because `Scribe.Big` is the declarator; this is the arithmetic.
 local BigMath = require(script.Internal.Big)
 -- Types only. Both are leaf modules with no services, so this is safe on the client.
@@ -54,6 +55,9 @@ export type LeaderboardEntry = Types.LeaderboardEntry
 export type LeaderboardStatus = Types.LeaderboardStatus
 export type LeaderboardStatusInfo = Types.LeaderboardStatusInfo
 export type LeaderboardSnapshotEntry = Types.LeaderboardSnapshotEntry
+export type BundleDescription = Types.BundleDescription
+export type FieldDescription = Types.FieldDescription
+export type BoardDescription = Types.BoardDescription
 export type PassConfig = Types.PassConfig
 export type PurchaseFilter = Types.PurchaseFilter
 export type PassTrial = Types.PassTrial
@@ -1647,6 +1651,78 @@ type function BuildServerApi(T, P, S, Names: type?, Indexed: type?)
 	add("OnMessage", ts.any)
 	add("SendMessage", fn({ ts.number, ts.any }, { ts.boolean }))
 	add("ProfileStore", ts.any)
+
+	-- Type functions cannot use the Types.BundleDescription alias.
+	local optBoolean = optional(ts.boolean)
+	local optNumber = optional(ts.number)
+	local optString = optional(ts.string)
+	local stringArray = ts.newtable(nil, { index = ts.number, readresult = ts.string, writeresult = ts.string }, nil)
+	local fieldProps: { [type]: type } = {}
+	fieldProps[ts.singleton("Path")] = stringArray
+	fieldProps[ts.singleton("Kind")] = ts.unionof(ts.singleton("leaf"), ts.singleton("table"))
+	fieldProps[ts.singleton("Type")] = ts.unionof(
+		ts.singleton("number"),
+		ts.singleton("int"),
+		ts.singleton("boolean"),
+		ts.singleton("string"),
+		ts.singleton("enum"),
+		ts.singleton("flags"),
+		ts.singleton("big"),
+		ts.singleton("buffer"),
+		ts.singleton("datatype"),
+		ts.singleton("table")
+	)
+	fieldProps[ts.singleton("Datatype")] = optString
+	fieldProps[ts.singleton("Visibility")] =
+		ts.unionof(ts.singleton("Replicated"), ts.singleton("ServerOnly"), ts.singleton("Shared"))
+	for _, key in { "Persist", "Derived", "Dynamic", "Timed", "Nullable", "Packed", "Unique", "Closed" } do
+		fieldProps[ts.singleton(key)] = optBoolean
+	end
+	for _, key in { "Min", "Max", "Precision" } do
+		fieldProps[ts.singleton(key)] = optional(ts.unionof(ts.number, ts.string))
+	end
+	for _, key in { "MaxLength", "MaxItems", "MaxKeys", "MaxKeyLength" } do
+		fieldProps[ts.singleton(key)] = optNumber
+	end
+	fieldProps[ts.singleton("Members")] = optional(stringArray)
+	fieldProps[ts.singleton("Container")] = optional(ts.unionof(ts.singleton("Array"), ts.singleton("Dict")))
+	fieldProps[ts.singleton("KeyType")] = optional(ts.unionof(ts.singleton("integer"), ts.singleton("string")))
+	fieldProps[ts.singleton("Evict")] = optional(ts.unionof(ts.singleton("Front"), ts.singleton("Back")))
+	fieldProps[ts.singleton("Default")] = ts.any
+	fieldProps[ts.singleton("DefaultOmitted")] = optBoolean
+	local fieldRecord = ts.newtable(fieldProps, nil, nil)
+	local boardProps: { [type]: type } = {}
+	boardProps[ts.singleton("Name")] = ts.string
+	boardProps[ts.singleton("Stat")] = stringArray
+	boardProps[ts.singleton("Scope")] = ts.unionof(ts.singleton("Global"), ts.singleton("Server"))
+	boardProps[ts.singleton("Period")] =
+		ts.unionof(ts.singleton("AllTime"), ts.singleton("Daily"), ts.singleton("Weekly"))
+	boardProps[ts.singleton("Mode")] = optional(ts.unionof(ts.singleton("Gain"), ts.singleton("Peak")))
+	boardProps[ts.singleton("Big")] = optBoolean
+	boardProps[ts.singleton("SigFigs")] = optNumber
+	boardProps[ts.singleton("Scale")] = ts.number
+	boardProps[ts.singleton("Limit")] = ts.number
+	boardProps[ts.singleton("StoreName")] = optString
+	boardProps[ts.singleton("Store")] = optString
+	boardProps[ts.singleton("PeriodIndex")] = optNumber
+	local boardRecord = ts.newtable(boardProps, nil, nil)
+	local storeProps: { [type]: type } = {}
+	storeProps[ts.singleton("Name")] = ts.string
+	storeProps[ts.singleton("KeyPrefix")] = ts.string
+	storeProps[ts.singleton("Mode")] = ts.unionof(ts.singleton("Live"), ts.singleton("Mock"), ts.singleton("NoSave"))
+	local descriptionProps: { [type]: type } = {}
+	descriptionProps[ts.singleton("Format")] = ts.number
+	descriptionProps[ts.singleton("Scribe")] = ts.string
+	descriptionProps[ts.singleton("Store")] = ts.newtable(storeProps, nil, nil)
+	descriptionProps[ts.singleton("SchemaVersion")] = ts.number
+	descriptionProps[ts.singleton("TemplateHash")] = ts.number
+	descriptionProps[ts.singleton("Reserved")] = stringArray
+	descriptionProps[ts.singleton("Fields")] =
+		ts.newtable(nil, { index = ts.number, readresult = fieldRecord, writeresult = fieldRecord }, nil)
+	descriptionProps[ts.singleton("Boards")] =
+		ts.newtable(nil, { index = ts.number, readresult = boardRecord, writeresult = boardRecord }, nil)
+	add("Describe", fn({}, { ts.newtable(descriptionProps, nil, nil) }))
+
 	add("Raw", ts.any)
 	add("ServerStore", StoreDataType(S, Names))
 
@@ -2405,6 +2481,77 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 ]=]
 
 --[=[
+	@interface BundleDescription
+	.Format number -- 1. Increases when a key is removed or changes meaning
+	.Scribe string -- Scribe version
+	.Store { Name: string, KeyPrefix: string, Mode: "Live" | "Mock" | "NoSave" } -- the profile key is KeyPrefix followed by the user ID
+	.SchemaVersion number -- highest migration step, or 1
+	.TemplateHash number -- hash of the compiled layout, including ServerStore
+	.Reserved { string } -- library-owned roots excluded from Fields
+	.Fields { FieldDescription } -- player fields, parents first and siblings sorted by name
+	.Boards { BoardDescription } -- leaderboards sorted by name
+	@tag Tooling
+	[Server.Describe] returns this table for JSON encoding. Empty tables encode as `[]`.
+	Compare `Fields` to detect changed defaults outside container elements. With
+	`Validate = true`, [Server.UpdateOffline] requires a matching `SchemaVersion`.
+]=]
+
+--[=[
+	@interface FieldDescription
+	.Path { string } -- keys from the player root, with "[]" for a container element
+	.Kind "leaf" | "table"
+	.Type "number" | "int" | "boolean" | "string" | "enum" | "flags" | "big" | "buffer" | "datatype" | "table"
+	.Datatype string? -- Roblox datatype name, such as "Vector3"
+	.Visibility "Replicated" | "ServerOnly" | "Shared"
+	.Persist boolean? -- saved with the profile
+	.Derived boolean? -- computed from other fields
+	.Dynamic boolean? -- a factory seeds new profiles
+	.Timed boolean? -- returns to its default on expiry
+	.Nullable boolean? -- optional field, absent on new profiles
+	.Packed boolean? -- datatype stored as a buffer, or Big as { mantissa, exponent }
+	.Min (number | string)? -- lower bound, possibly a numeric string for Big
+	.Max (number | string)? -- upper bound
+	.Precision (number | string)? -- "f32", a fixed-point step or a datatype precision name
+	.MaxLength number? -- Scribe.String's byte limit
+	.Members { string }? -- enum or flag names in declared order
+	.Container ("Array" | "Dict")? -- "Array" for ArrayOf/SetOf, "Dict" for DictOf/MapOf
+	.KeyType ("integer" | "string")? -- Scribe.MapOf's key type
+	.MaxItems number?
+	.MaxKeys number?
+	.MaxKeyLength number?
+	.Unique boolean? -- sorted, unique SetOf members
+	.Evict ("Front" | "Back")? -- end to drop when an array exceeds MaxItems
+	.Closed boolean? -- element record with fixed fields
+	.Default any -- template default when available
+	.DefaultOmitted boolean? -- factory or default omitted from JSON
+	@tag Tooling
+	[Server.Describe] includes metadata flags only when true. For records with
+	children, look up each child's default by path. Optional and derived fields
+	omit `Default`. Packed buffers and factory defaults set `DefaultOmitted`.
+
+	For example, `{ "Inventory", "[]", "Count" }` describes `Count` on each inventory entry.
+]=]
+
+--[=[
+	@interface BoardDescription
+	.Name string
+	.Stat { string } -- the field path the board ranks
+	.Scope "Global" | "Server" -- only Global boards have store names
+	.Period "AllTime" | "Daily" | "Weekly"
+	.Mode ("Gain" | "Peak")? -- periodic boards only
+	.Big boolean? -- ranks packed Scribe.Big scores
+	.SigFigs number? -- significant figures in a packed Big score
+	.Scale number -- plain scores are stored as floor(score * Scale + 0.5)
+	.Limit number -- number of top entries to read (1 to 100)
+	.StoreName string? -- base store name before the period suffix
+	.Store string? -- current global board store name, including any period suffix
+	.PeriodIndex number? -- current day or week under PeriodReset
+	@tag Tooling
+	[Server.Describe] reports the store name at the time of the call. A live global
+	board keys entries by user ID as a string. Mock and NoSave boards use memory.
+]=]
+
+--[=[
 	@type LogCategory "Persistence" | "Replication" | "Transport" | "Commands" | "Leaderboards" | "Monetization" | "Gifting" | "Integrity" | "Lifecycle" | "Derived"
 	@tag Diagnostics
 	Which subsystem emitted a [LogEntry]. A sink added with [Scribe.AddLogSink]
@@ -2770,7 +2917,7 @@ local function buildBundle<T, S>(options: ScribeOptions<T, S>): Bundle<T, S>
 	-- Server only on purpose: the client reads neither of these. Validating them before
 	-- the realm branch would force the live DataStore name and key format into the shared
 	-- module every client requires, rather than behind `if RunService:IsServer()`.
-	if RunService:IsServer() then
+	if Runtime.Read().IsServer then
 		-- Storage location is intentional, never defaulted: two games (or a test
 		-- build) accidentally sharing the "Default" store is a silent data hazard.
 		if type(anyOpts.ProfileStoreIndex) ~= "string" or anyOpts.ProfileStoreIndex == "" then
@@ -2838,17 +2985,16 @@ local function buildBundle<T, S>(options: ScribeOptions<T, S>): Bundle<T, S>
 		)
 	end
 
-	-- Edit mode (a storybook, the command bar, a plugin) has no server, yet
-	-- RunService:IsServer() is still true there. Dispatching on that alone builds the
-	-- server half, which resolves the transport and leaves RemoteEvents saved into the
-	-- place file; the client half understands edit mode. `IsRunning` is also the seam
-	-- specs use, since RunService cannot be patched.
-	local isRunning = if anyOptions.IsRunning ~= nil then anyOptions.IsRunning == true else RunService:IsRunning()
+	-- Studio edit mode uses the client to avoid creating RemoteEvents in the place.
+	local half = Runtime.Half(anyOptions.IsRunning)
+	local isRunning = if anyOptions.IsRunning ~= nil then anyOptions.IsRunning == true else Runtime.Read().IsRunning
 
 	local bundle: any
-	if RunService:IsServer() and isRunning then
+	if half ~= "Client" then
 		local Server = require(script.Server) :: any
-		local serverData = Server.new(anyOptions, compiled)
+		local serverData = if half == "Offline"
+			then Server.newOffline(anyOptions, compiled)
+			else Server.new(anyOptions, compiled)
 		local clientStub = setmetatable({}, {
 			__index = function()
 				error("Scribe: the Client API is not available on the server", 2)
@@ -2888,9 +3034,9 @@ end
 	`.Client` on the client from the same shared module. Every option the table
 	accepts is documented in [Configuration](../configuration.md).
 
-	In edit mode (`RunService:IsRunning()` false, as in a UI Labs / Hoarcekat
-	storybook or the command bar) there is no server to build, so the bundle holds
-	the edit-mode client half and `.Server` errors if touched.
+	Studio edit mode builds the client half for storybooks and the command bar.
+	On a non-running server outside Studio, `.Server` exposes the
+	[Open Cloud task operations](../open-cloud.md). Reading a live-only member throws.
 
 	`Scribe` also exposes the field *declarators* (`Scribe.Int`, `Scribe.Vector3`,
 	â€¦) you use inside a template, the visibility wrappers (`Scribe.ServerOnly`,

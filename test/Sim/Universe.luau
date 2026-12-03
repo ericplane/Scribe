@@ -113,6 +113,24 @@ function Universe.AddServer(self, jobId: string?)
 	return server
 end
 
+--- Tasks share storage and the message bus. Only servers tick.
+function Universe.AddTask(self, jobId: string?)
+	self._nextJob += 1
+	local task_ = Server.NewTask({
+		Sched = self.Sched,
+		Disk = self.Disk,
+		Bus = self.Bus,
+		JobId = jobId or `sim-task-{self._nextJob}`,
+		Seed = self.Seed,
+		Constants = self._config.Constants,
+		Template = self._config.Template,
+		Options = self._config.Options,
+	})
+	self.Tasks = self.Tasks or {}
+	table.insert(self.Tasks, task_)
+	return task_
+end
+
 function Universe.Server(self, index: number)
 	return self.Servers[index]
 end
@@ -281,6 +299,10 @@ function Universe.Destroy(self)
 		server:Teardown()
 	end
 	self.Servers = {}
+	for _, task_ in self.Tasks or {} do
+		task_.Bundle:Teardown()
+	end
+	self.Tasks = {}
 end
 
 Universe.TICK_PERIOD = TICK_PERIOD

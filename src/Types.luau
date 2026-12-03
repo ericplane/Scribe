@@ -248,6 +248,7 @@ export type LogCode =
 	| "DEV_WARNING"
 	| "DYNAMIC_DEFAULT_FAILED"
 	| "LISTENER_ERROR"
+	| "OFFLINE_SERVER_STARTED"
 	| "ON_PLAYER_INIT_ERROR"
 	| "ON_PLAYER_INIT_LEDGER"
 	| "ON_PLAYER_INIT_SESSION"
@@ -402,6 +403,60 @@ export type LeaderboardStatusInfo = {
 	LastWriteError: string?,
 }
 export type LeaderboardSnapshotEntry = LeaderboardStatusInfo & { BundleId: number, Name: string }
+
+-- Data.Describe omits false metadata flags.
+export type FieldDescription = {
+	Path: { string },
+	Kind: "leaf" | "table",
+	Type: "number" | "int" | "boolean" | "string" | "enum" | "flags" | "big" | "buffer" | "datatype" | "table",
+	Datatype: string?,
+	Visibility: "Replicated" | "ServerOnly" | "Shared",
+	Persist: boolean?,
+	Derived: boolean?,
+	Dynamic: boolean?,
+	Timed: boolean?,
+	Nullable: boolean?,
+	Packed: boolean?,
+	Min: (number | string)?,
+	Max: (number | string)?,
+	Precision: (number | string)?,
+	MaxLength: number?,
+	Members: { string }?,
+	Container: ("Array" | "Dict")?,
+	KeyType: ("integer" | "string")?,
+	MaxItems: number?,
+	MaxKeys: number?,
+	MaxKeyLength: number?,
+	Unique: boolean?,
+	Evict: ("Front" | "Back")?,
+	Closed: boolean?,
+	Default: any,
+	DefaultOmitted: boolean?,
+}
+export type BoardDescription = {
+	Name: string,
+	Stat: { string },
+	Scope: "Global" | "Server",
+	Period: "AllTime" | "Daily" | "Weekly",
+	Mode: ("Gain" | "Peak")?,
+	Big: boolean?,
+	SigFigs: number?,
+	Scale: number,
+	Limit: number,
+	StoreName: string?,
+	Store: string?,
+	PeriodIndex: number?,
+}
+export type BundleDescription = {
+	Format: number,
+	Scribe: string,
+	Store: { Name: string, KeyPrefix: string, Mode: "Live" | "Mock" | "NoSave" },
+	SchemaVersion: number,
+	TemplateHash: number,
+	Reserved: { string },
+	Fields: { FieldDescription },
+	Boards: { BoardDescription },
+}
 
 export type LeaderboardConfig = {
 	Stat: string,

@@ -1889,6 +1889,34 @@ function Leaderboards.new(ctx: any)
 		return if board.Period then periodEndsIn(board.Period) else nil
 	end
 
+	function self.Describe(): { { [string]: any } }
+		local out = {}
+		for _, board in boards do
+			local entry: { [string]: any } = {
+				Name = board.Name,
+				Stat = table.clone(board.StatPath),
+				Scope = board.Scope,
+				Period = board.Period or "AllTime",
+				Mode = if board.Period ~= nil then board.Mode else nil,
+				Big = if board.IsBig then true else nil,
+				SigFigs = if board.IsBig then board.BigSigFigs else nil,
+				Scale = board.Scale,
+				Limit = board.Limit,
+			}
+			if board.Scope ~= "Server" then
+				local period = if board.Period then currentPeriod(board.Period) else nil
+				entry.StoreName = board.StoreName
+				entry.Store = storeNameFor(board, period)
+				entry.PeriodIndex = period
+			end
+			table.insert(out, entry)
+		end
+		table.sort(out, function(a, b)
+			return a.Name < b.Name
+		end)
+		return out
+	end
+
 	function self.GetMyRank(player: Player, name: string): number?
 		local board = boards[name]
 		local entry = ctx.Persistence.Entries[player]

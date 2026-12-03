@@ -219,6 +219,7 @@ export type LogCode =
     | "DEV_WARNING"
     | "DYNAMIC_DEFAULT_FAILED"
     | "LISTENER_ERROR"
+    | "OFFLINE_SERVER_STARTED"
     | "ON_PLAYER_INIT_ERROR"
     | "ON_PLAYER_INIT_LEDGER"
     | "ON_PLAYER_INIT_SESSION"
@@ -286,6 +287,61 @@ export interface LeaderboardStatusInfo {
 }
 /** A process-local bundle ID identifies the board's running bundle. */
 export interface LeaderboardSnapshotEntry extends LeaderboardStatusInfo { BundleId: number; Name: string; }
+/** A player field from `Data.Describe`. False metadata flags are omitted. */
+export interface FieldDescription {
+    Path: string[];
+    Kind: "leaf" | "table";
+    Type: "number" | "int" | "boolean" | "string" | "enum" | "flags" | "big" | "buffer" | "datatype" | "table";
+    Datatype?: string;
+    Visibility: "Replicated" | "ServerOnly" | "Shared";
+    Persist?: boolean;
+    Derived?: boolean;
+    Dynamic?: boolean;
+    Timed?: boolean;
+    Nullable?: boolean;
+    Packed?: boolean;
+    Min?: number | string;
+    Max?: number | string;
+    Precision?: number | string;
+    MaxLength?: number;
+    Members?: string[];
+    Container?: "Array" | "Dict";
+    KeyType?: "integer" | "string";
+    MaxItems?: number;
+    MaxKeys?: number;
+    MaxKeyLength?: number;
+    Unique?: boolean;
+    Evict?: "Front" | "Back";
+    Closed?: boolean;
+    Default?: unknown;
+    DefaultOmitted?: boolean;
+}
+/** Leaderboard settings and the current store name for global boards. */
+export interface BoardDescription {
+    Name: string;
+    Stat: string[];
+    Scope: "Global" | "Server";
+    Period: "AllTime" | "Daily" | "Weekly";
+    Mode?: "Gain" | "Peak";
+    Big?: boolean;
+    SigFigs?: number;
+    Scale: number;
+    Limit: number;
+    StoreName?: string;
+    Store?: string;
+    PeriodIndex?: number;
+}
+/** Bundle metadata returned by `Data.Describe`. */
+export interface BundleDescription {
+    Format: number;
+    Scribe: string;
+    Store: { Name: string; KeyPrefix: string; Mode: "Live" | "Mock" | "NoSave" };
+    SchemaVersion: number;
+    TemplateHash: number;
+    Reserved: string[];
+    Fields: FieldDescription[];
+    Boards: BoardDescription[];
+}
 export interface PassConfig { Id: number; Category?: string; }
 export interface PurchaseFilter { Kind?: "Robux" | "InGame"; Category?: string; ItemId?: string; Since?: number; Limit?: number; }
 /** Expected trial end in Unix seconds, absent if unknown. */

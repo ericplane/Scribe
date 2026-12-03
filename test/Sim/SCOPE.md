@@ -9,6 +9,9 @@ Keep this scope up to date when the harness changes.
 - **Servers.** Each uses a real Scribe bundle with separate module instances, built by
   `Bundle.luau`. `Universe:Run(seconds)` advances Heartbeat at `TickPeriod`, one virtual
   second by default. Servers share `os.time`; each has its own, optionally skewed `os.clock`.
+- **Open Cloud tasks.** `Universe:AddTask()` builds the offline API with the bundled
+  ProfileStore. Tasks share the servers' storage and message bus. Only servers receive
+  game ticks. See [the task scenarios](../Specs/sim/SimOpenCloudTask.spec.luau).
 - **ProfileStore.** Each server loads the bundled fork, including its session locks,
   autosaves and message queue. `TestCtx` specs instead use `FakeProfileStore`.
 - **Storage.** `Disk/` models latency, request budgets, numeric error codes, per-key

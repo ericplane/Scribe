@@ -232,6 +232,9 @@ declare namespace Scribe {
     export type LeaderboardStatus = Common.LeaderboardStatus;
     export type LeaderboardStatusInfo = Common.LeaderboardStatusInfo;
     export type LeaderboardSnapshotEntry = Common.LeaderboardSnapshotEntry;
+    export type BundleDescription = Common.BundleDescription;
+    export type FieldDescription = Common.FieldDescription;
+    export type BoardDescription = Common.BoardDescription;
     export type PassConfig = Common.PassConfig;
     export type PurchaseFilter = Common.PurchaseFilter;
     export type PassTrial = Common.PassTrial;

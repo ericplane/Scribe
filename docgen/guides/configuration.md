@@ -387,7 +387,7 @@ Absent, the policy follows [`DevMode`](#diagnostics): `"Warn"` while you develop
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `DevMode` | `boolean?` | `true` in Studio | Turns on the developer guards: the warnings that catch a typo instead of letting it fail quietly later. |
-| `IsRunning` | `boolean?` | `RunService:IsRunning()` | A test seam. `false` builds only the edit-mode client half, which is how a storybook or the command bar gets a tree with no server. Leave it unset in a real place. |
+| `IsRunning` | `boolean?` | Detected from `RunService` | In a server test, `true` builds the live server API and `false` builds the edit-mode client preview. Leave it unset so Scribe can detect [Open Cloud tasks](./open-cloud). |
 | `LogLevel` | `("Debug" \| "Info" \| "Warn" \| "Error" \| "Fatal")?` | `"Warn"` live, `"Debug"` in Studio | Minimum severity for the console and sinks without an explicit `Level`. |
 | `LogRingLevel` | `Scribe.LogLevel?` | `"Warn"` live, `"Debug"` in Studio | Minimum severity retained by `GetRecentLogs`, independently of `LogLevel`. |
 | `LogRingSize` | `number?` | 512 | How many entries [`Scribe.GetRecentLogs`](/api/Scribe#GetRecentLogs) retains. |

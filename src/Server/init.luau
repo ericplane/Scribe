@@ -27,13 +27,31 @@ local Leaderboards = require(script.Leaderboards)
 local Exchanges = require(script.Exchanges)
 local ServerStore = require(script.ServerStore)
 local Monetization = require(script.Monetization)
+local Describe = require(script.Describe)
 
 local Server = {}
 
--- Builds the server context and public Data API without the engine-level wiring
--- (PlayerAdded/Removing, BindToClose). The test harness calls this directly to drive
--- the player lifecycle by hand against stub transports. Returns (Data, ctx).
-function Server.build(options: any, compiled: Template.Compiled): (any, any)
+-- Catch misspelled options in inline tables Luau accepts.
+local function checkOptions(given: any, what: string, allowed: { [string]: true })
+	if given == nil then
+		return
+	end
+	if type(given) ~= "table" then
+		error(`Scribe: {what} options must be a table`, 3)
+	end
+	local names = {}
+	for name in allowed do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	for name in given do
+		if not allowed[name] then
+			error(`Scribe: {what}: unknown option "{tostring(name)}" (expected {table.concat(names, ", ")})`, 3)
+		end
+	end
+end
+
+local function baseContext(options: any, compiled: Template.Compiled): any
 	local ctx = {} :: any
 	ctx.Options = options
 	Addons.SetProfileKeyPrefix(
@@ -74,6 +92,116 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		Log.SetRingSize(options.LogRingSize)
 	end
 	Health.Configure(options.StatusThresholds)
+	return ctx
+end
+
+-- Shared by live servers and Open Cloud tasks.
+local function offlineApi(ctx: any): { [string]: any }
+	local api = {} :: any
+	function api.GetOffline(userId: number)
+		return ctx.Persistence.GetOffline(userId)
+	end
+	function api.UpdateOffline(userId: number, fn: (data: any) -> (), opts: { Validate: boolean? }?)
+		checkOptions(opts, "Data.UpdateOffline", { Validate = true })
+		return ctx.Persistence.UpdateOffline(userId, fn, opts)
+	end
+	function api.ListVersions(userId: number, limit: number?)
+		return ctx.Persistence.ListVersions(userId, limit)
+	end
+	function api.GetVersion(userId: number, versionId: string)
+		return ctx.Persistence.GetVersion(userId, versionId)
+	end
+	function api.RestoreVersion(userId: number, versionId: string, opts: { RollBackReserved: boolean? }?)
+		checkOptions(opts, "Data.RestoreVersion", { RollBackReserved = true })
+		return ctx.Persistence.RestoreVersion(userId, versionId, opts)
+	end
+	function api.Erase(userId: number)
+		return ctx.Persistence.Erase(userId)
+	end
+	function api.Export(userId: number)
+		return ctx.Persistence.Export(userId)
+	end
+	function api.SendMessage(userId: number, message: any): boolean
+		if ctx.Persistence.Mode == "NoSave" then
+			ctx.Persistence.RefuseNoSave("SendMessage")
+			return false
+		end
+		local ok, delivered, reason, provablyClean = pcall(function()
+			return ctx.Persistence.Store:MessageAsync(ctx.Persistence.KeyFor(userId), {
+				ScribeMessage = true,
+				Data = message,
+			})
+		end)
+		if ok and delivered == true then
+			Health.ReportSuccess("SendMessage")
+			return true
+		end
+		if ok and reason == "QueueFull" then
+			-- A full inbox affects only this recipient. An earlier attempt may have succeeded.
+			Metrics.Add("MessageQueueFull")
+			if provablyClean ~= true then
+				Metrics.Add("MessageQueueFullAmbiguous")
+			end
+			Log.Warn(
+				"Persistence",
+				"MESSAGE_QUEUE_FULL",
+				if provablyClean == true
+					then "the recipient's message queue is at its cap and no attempt in this call reached "
+						.. "storage; nothing was written"
+					else "the recipient's message queue is at its cap, but an earlier attempt in the same "
+						.. "call may already have queued this message; it may yet be delivered",
+				{ UserId = userId, ProvablyClean = provablyClean == true }
+			)
+			return false
+		end
+		-- Group retries for the same recipient into one failure report.
+		Failure.Report({
+			Subsystem = "SendMessage",
+			Key = tostring(userId),
+			Error = if ok then nil else delivered,
+			Category = "Persistence",
+			Code = "MESSAGE_SEND_FAIL",
+			Message = if ok and provablyClean == true
+				then "MessageAsync failed; nothing reached storage, so the message was not delivered"
+				else "MessageAsync failed; the message may or may not have been delivered, so treat it as retryable",
+			Context = {
+				UserId = userId,
+				Threw = not ok,
+				ProvablyClean = ok and provablyClean == true,
+				Error = if ok then nil else tostring(delivered),
+			},
+		})
+		return false
+	end
+	function api.GetLeaderboardResetIn(name: string): number?
+		return ctx.Leaderboards.GetResetIn(name)
+	end
+	function api.Describe()
+		return Describe.Build(ctx)
+	end
+	api.ProfileStore = ctx.Persistence.Store
+	return api
+end
+
+local OFFLINE_OPERATIONS = {
+	"GetOffline",
+	"UpdateOffline",
+	"ListVersions",
+	"GetVersion",
+	"RestoreVersion",
+	"Erase",
+	"Export",
+	"SendMessage",
+	"GetLeaderboardResetIn",
+	"Describe",
+	"ProfileStore",
+}
+
+-- Builds the server context and public Data API without the engine-level wiring
+-- (PlayerAdded/Removing, BindToClose). The test harness calls this directly to drive
+-- the player lifecycle by hand against stub transports. Returns (Data, ctx).
+function Server.build(options: any, compiled: Template.Compiled): (any, any)
+	local ctx = baseContext(options, compiled)
 
 	ctx.Transport = TransportModule.Resolve(options.Transport, options.TransportChannel)
 	-- Did we claim the built-in channel? Only the claiming scope may release it, or a
@@ -156,29 +284,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		    documented on the [Value] class.
 	]=]
 	local Data = {} :: any
-
-	-- Luau does not flag an unknown key in an inline table literal passed to an optional
-	-- table parameter, only in one bound to a local first, so a typo like
-	-- `{ Forcce = true }` type-checks clean and silently does nothing. This is the only
-	-- layer that catches it.
-	local function checkOptions(given: any, what: string, allowed: { [string]: true })
-		if given == nil then
-			return
-		end
-		if type(given) ~= "table" then
-			error(`Scribe: {what} options must be a table`, 3)
-		end
-		local names = {}
-		for name in allowed do
-			table.insert(names, name)
-		end
-		table.sort(names)
-		for name in given do
-			if not allowed[name] then
-				error(`Scribe: {what}: unknown option "{tostring(name)}" (expected {table.concat(names, ", ")})`, 3)
-			end
-		end
-	end
+	local offline = offlineApi(ctx)
 
 	local function entryOrError(player: Player, what: string): any
 		local entry = ctx.Persistence.EntryFor(player)
@@ -406,9 +512,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		Use [Server.UpdateOffline] to save an offline edit.
 	]=]
 	-- Clones local Ready data or reads the last persisted snapshot.
-	function Data.GetOffline(userId: number)
-		return ctx.Persistence.GetOffline(userId)
-	end
+	Data.GetOffline = offline.GetOffline
 	--[=[
 		@within Server
 		@tag Persistence
@@ -478,10 +582,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		and the custom-store caveat.
 	]=]
 	-- Updates an offline profile, with optional template validation.
-	function Data.UpdateOffline(userId: number, fn: (data: any) -> (), opts: { Validate: boolean? }?)
-		checkOptions(opts, "Data.UpdateOffline", { Validate = true })
-		return ctx.Persistence.UpdateOffline(userId, fn, opts)
-	end
+	Data.UpdateOffline = offline.UpdateOffline
 	--[=[
 		@within Server
 		@tag Persistence
@@ -495,9 +596,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		Errors thrown to Scribe log `VERSION_QUERY_FAIL`.
 	]=]
 	-- Lists saved profile versions for support tools.
-	function Data.ListVersions(userId: number, limit: number?)
-		return ctx.Persistence.ListVersions(userId, limit)
-	end
+	Data.ListVersions = offline.ListVersions
 	--[=[
 		@within Server
 		@tag Persistence
@@ -511,9 +610,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		Errors thrown to Scribe log `VERSION_READ_FAIL` and also return `nil`.
 	]=]
 	-- Reads a specific historical profile snapshot.
-	function Data.GetVersion(userId: number, versionId: string)
-		return ctx.Persistence.GetVersion(userId, versionId)
-	end
+	Data.GetVersion = offline.GetVersion
 	--[=[
 		@within Server
 		@tag Persistence
@@ -540,10 +637,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		[Offline Profiles](../profiles.md).
 	]=]
 	-- Restores an existing offline profile while preserving reserved data by default.
-	function Data.RestoreVersion(userId: number, versionId: string, opts: { RollBackReserved: boolean? }?)
-		checkOptions(opts, "Data.RestoreVersion", { RollBackReserved = true })
-		return ctx.Persistence.RestoreVersion(userId, versionId, opts)
-	end
+	Data.RestoreVersion = offline.RestoreVersion
 	--[=[
 		@within Server
 		@tag Persistence
@@ -570,9 +664,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		See [Offline Profiles](../profiles.md) for retry and recovery details.
 	]=]
 	-- Deletes the profile and leaderboard records while blocking this user's joins.
-	function Data.Erase(userId: number)
-		return ctx.Persistence.Erase(userId)
-	end
+	Data.Erase = offline.Erase
 	--[=[
 		@within Server
 		@tag Persistence
@@ -584,9 +676,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		or `nil` if it doesn't exist.
 	]=]
 	-- Serializes a profile to JSON, or returns nil when absent.
-	function Data.Export(userId: number)
-		return ctx.Persistence.Export(userId)
-	end
+	Data.Export = offline.Export
 
 	--[=[
 		@within Server
@@ -850,9 +940,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		a board.
 	]=]
 	-- Reads the time remaining in a periodic board's current period.
-	function Data.GetLeaderboardResetIn(name: string): number?
-		return ctx.Leaderboards.GetResetIn(name)
-	end
+	Data.GetLeaderboardResetIn = offline.GetLeaderboardResetIn
 
 	--[=[
 		@within Server
@@ -1447,69 +1535,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		that is what the idempotent payload above is for.
 	]=]
 	-- Queues a durable message; receiving handlers must tolerate repeats.
-	function Data.SendMessage(userId: number, message: any): boolean
-		if ctx.Persistence.Mode == "NoSave" then
-			ctx.Persistence.RefuseNoSave("SendMessage")
-			return false
-		end
-		-- `provablyClean` is MessageAsync's third return: true only where no attempt in
-		-- its own retry loop could have written. Read for the log line alone; the boolean
-		-- this function returns is unchanged.
-		local ok, delivered, reason, provablyClean = pcall(function()
-			return ctx.Persistence.Store:MessageAsync(ctx.Persistence.KeyFor(userId), {
-				ScribeMessage = true,
-				Data = message,
-			})
-		end)
-		if ok and delivered == true then
-			Health.ReportSuccess("SendMessage")
-			return true
-		end
-		if ok and reason == "QueueFull" then
-			-- Deliberately not Failure.Report: that calls Health.ReportFailure, and a full
-			-- inbox is one player's profile rather than a DataStore fault, so a single
-			-- jammed queue would degrade the whole server to Outage and refuse every Robux
-			-- grant. An earlier attempt of the same call may also have committed and lost
-			-- only its answer, so this can be reported for a message already in the inbox.
-			Metrics.Add("MessageQueueFull")
-			if provablyClean ~= true then
-				Metrics.Add("MessageQueueFullAmbiguous")
-			end
-			Log.Warn(
-				"Persistence",
-				"MESSAGE_QUEUE_FULL",
-				if provablyClean == true
-					then "the recipient's message queue is at its cap and no attempt in this call reached "
-						.. "storage; nothing was written"
-					else "the recipient's message queue is at its cap, but an earlier attempt in the same "
-						.. "call may already have queued this message; it may yet be delivered",
-				{ UserId = userId, ProvablyClean = provablyClean == true }
-			)
-			return false
-		end
-		-- Keyed by recipient, so a shutdown that fails to deliver for one player counts as
-		-- one problem instead of one per attempt. Past this point the send threw,
-		-- MessageAsync gave up retrying, or it refused at its IsClosing door without
-		-- attempting anything; `provablyClean` separates them. The return is `false` either
-		-- way, because at-least-once is this channel's contract.
-		Failure.Report({
-			Subsystem = "SendMessage",
-			Key = tostring(userId),
-			Error = if ok then nil else delivered,
-			Category = "Persistence",
-			Code = "MESSAGE_SEND_FAIL",
-			Message = if ok and provablyClean == true
-				then "MessageAsync failed; nothing reached storage, so the message was not delivered"
-				else "MessageAsync failed; the message may or may not have been delivered, so treat it as retryable",
-			Context = {
-				UserId = userId,
-				Threw = not ok,
-				ProvablyClean = ok and provablyClean == true,
-				Error = if ok then nil else tostring(delivered),
-			},
-		})
-		return false
-	end
+	Data.SendMessage = offline.SendMessage
 
 	--[=[
 		@within Server
@@ -1523,7 +1549,29 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		it. Most games never need this; prefer the typed API and [Server.SendMessage].
 	]=]
 	-- Exposes the underlying store, bypassing Scribe's data guarantees.
-	Data.ProfileStore = ctx.Persistence.Store
+	Data.ProfileStore = offline.ProfileStore
+
+	--[=[
+		@within Server
+		@tag Tooling
+		@server
+		@return BundleDescription
+		Returns the store configuration, player schema and leaderboards as fresh tables.
+		Works on a live server or in an [Open Cloud task](../open-cloud.md) without
+		reading from the DataStore. You can encode the result with `HttpService:JSONEncode`.
+
+		```lua
+		local description = Data.Describe()
+		print(description.Store.Name, description.SchemaVersion)
+		for _, field in description.Fields do
+		    print(table.concat(field.Path, "."), field.Type)
+		end
+		```
+
+		See [BundleDescription], [FieldDescription] and [BoardDescription] for the fields.
+	]=]
+	-- Returns the store configuration, player schema and leaderboards.
+	Data.Describe = offline.Describe
 
 	-- Dev-mode misuse guard: a template key shadowed by an accessor method, at any depth,
 	-- needs explicit Child(name) lookup. The root-level half runs at the very
@@ -1766,6 +1814,68 @@ function Server.new(options: any, compiled: Template.Compiled): any
 		print(`Running Scribe v{Version} by ericplane. Server is now initialized`)
 	end
 
+	return Data
+end
+
+function Server.buildOffline(options: any, compiled: Template.Compiled): (any, any)
+	local ctx = baseContext(options, compiled)
+	local constructed, constructErr = pcall(function()
+		ctx.Persistence = Persistence.new(ctx)
+		-- Erase and board metadata use the config without starting workers.
+		ctx.Leaderboards = Leaderboards.new(ctx)
+	end)
+	if not constructed then
+		for _, subsystem in { ctx.Leaderboards, ctx.Persistence } do
+			if subsystem ~= nil and type(subsystem.Stop) == "function" then
+				pcall(subsystem.Stop)
+			end
+		end
+		error(constructErr, 0)
+	end
+
+	local Data = offlineApi(ctx)
+	Data.Raw = Data
+	local stopped = false
+	function Data.Stop()
+		if stopped then
+			return
+		end
+		stopped = true
+		for _, subsystem in { ctx.Leaderboards, ctx.Persistence } do
+			local ok, err = pcall(subsystem.Stop)
+			if not ok then
+				Log.Warn("Lifecycle", "SUBSYSTEM_HOOK_ERROR", `Stop failed: {tostring(err)}`, {})
+			end
+		end
+	end
+
+	local available = table.concat(OFFLINE_OPERATIONS, ", ")
+	setmetatable(Data, {
+		__index = function(_, key: unknown)
+			local name = if type(key) == "string"
+				then `Data.{key}`
+				elseif typeof(key) == "Instance" then "Data[player]"
+				else `Data[{typeof(key)}]`
+			error(
+				"Scribe: only the offline operations are available in an Open Cloud task: the place is not "
+					.. `running and has no players. {name} is not one of them; these are: {available}`,
+				2
+			)
+		end,
+	})
+	table.freeze(Data)
+
+	Log.Info("Lifecycle", "OFFLINE_SERVER_STARTED", "Scribe offline operations initialized", {
+		Fields = compiled.NodeCount,
+	})
+	return Data, ctx
+end
+
+function Server.newOffline(options: any, compiled: Template.Compiled): any
+	local Data = Server.buildOffline(options, compiled)
+	if options.Banner ~= false then
+		print(`Running Scribe v{Version} by ericplane. Offline operations only: the place is not running`)
+	end
 	return Data
 end
 

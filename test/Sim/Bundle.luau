@@ -106,7 +106,7 @@ end
 
 --- Isolate frame signals, players and DataStore budgets per simulated server.
 --- Resolve the disk on each call to follow Guard installs and resets.
-local function bundleGame(jobId: string?, getPlayers: (() -> { any })?)
+local function bundleGame(jobId: string?, getPlayers: (() -> { any })?, realm: { [string]: () -> boolean }?)
 	local baseGame = SimHost.BaseGlobals.game
 	local baseRun = baseGame:GetService("RunService")
 	local frame, errors = newFrameSignal()
@@ -126,8 +126,7 @@ local function bundleGame(jobId: string?, getPlayers: (() -> { any })?)
 		end,
 	}, { __index = basePlayers })
 
-	-- __index rather than a copy: IsStudio/IsServer/IsRunning must keep answering
-	-- exactly what the harness answers.
+	-- Realm checks inherit the harness defaults unless overridden.
 	--
 	-- PostSimulation ONLY. Aliasing Heartbeat to the same private signal looks
 	-- harmless -- nothing in src/ outside the vendored store connects to it -- and
@@ -138,6 +137,9 @@ local function bundleGame(jobId: string?, getPlayers: (() -> { any })?)
 	-- hang off this bundle's private frame. That is a phantom server, and it would
 	-- look like it was working.
 	local runService = setmetatable({ PostSimulation = frame }, { __index = baseRun })
+	for name, answer in realm or {} do
+		runService[name] = answer
+	end
 
 	local proxy: any = setmetatable({
 		-- Read off `game` directly by src/Server/Persistence.luau:3354 and :3427.
@@ -261,6 +263,76 @@ function Bundle.new(config: Config)
 		-- Anything the flush loop threw this run. Empty is the invariant; Guard
 		-- asserts it so no spec has to remember to.
 		FrameErrors = frameErrors,
+		_config = config,
+		_root = root,
+		_cache = cache,
+		_overrides = overrides,
+	}, Bundle)
+end
+
+--- Build through Scribe(options) with the task's RunService flags.
+function Bundle.NewTask(config: Config)
+	if config.Rng == nil then
+		error("Bundle.NewTask requires an Rng stream; without one the run is not replayable")
+	end
+	local root = SimHost.Root
+	local cache = Loader.NewCache()
+	local overrides = scribeGlobals()
+	local gameProxy, frameSignal, frameErrors, players = bundleGame(config.JobId, nil, {
+		IsRunning = function()
+			return false
+		end,
+		IsStudio = function()
+			return false
+		end,
+	})
+	overrides.game = gameProxy
+
+	local Scribe = Loader.RequireFresh(root.Scribe, cache, overrides)
+	local Clock = Loader.RequireFresh(root.Scribe.Internal.Clock, cache, overrides)
+	local Sched = Loader.RequireFresh(root.Scribe.Internal.Sched, cache, overrides)
+	local Rng = Loader.RequireFresh(root.Scribe.Internal.Rng, cache, overrides)
+	local Health = Loader.RequireFresh(root.Scribe.Internal.Health, cache, overrides)
+	Clock.Install(config.Sched:ClockImpl())
+	Sched.Install(config.Sched:SchedImpl())
+	local stream = config.Rng
+	Rng.Install({
+		Next = function()
+			return stream:NextNumber()
+		end,
+	})
+
+	local options: { [string]: any } = {
+		Template = config.Template or {
+			Coins = Scribe.Int(0, { Min = 0 }),
+			Level = Scribe.Int(1, { Min = 1 }),
+		},
+		ProfileStore = config.ProfileStore,
+		ProfileStoreIndex = "Default",
+		ProfileKeyPrefix = "PLAYER_",
+		Mode = "Live",
+		LogLevel = "Fatal",
+		Banner = false,
+	}
+	for key, value in config.Options or {} do
+		if key ~= "Transport" then
+			options[key] = value
+		end
+	end
+	local bundle = Scribe(options)
+
+	return setmetatable({
+		Scribe = Scribe,
+		Bundle = bundle,
+		Data = bundle.Server,
+		Options = options,
+		Clock = Clock,
+		Sched = Sched,
+		Rng = Rng,
+		Health = Health,
+		FrameSignal = frameSignal,
+		FrameErrors = frameErrors,
+		Players = players,
 		_config = config,
 		_root = root,
 		_cache = cache,

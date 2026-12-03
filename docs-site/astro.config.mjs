@@ -52,7 +52,7 @@ export default defineConfig({
       { label: 'Understand Scribe', collapsed: true, items: [
         'lifecycle', 'visibility', 'transactions', 'transports', 'security', 'cost',
       ] },
-      { label: 'Manage your game', collapsed: true, items: ['studio-plugin', 'profiles', 'migrating'] },
+      { label: 'Manage your game', collapsed: true, items: ['studio-plugin', 'profiles', 'open-cloud', 'migrating'] },
       { label: 'Reference', collapsed: true, items: [
         { label: 'Find the right API', slug: 'reference' },
         'configuration', 'log-codes', 'changelog',

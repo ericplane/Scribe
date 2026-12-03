@@ -342,6 +342,7 @@ A derived compute runs on both realms, which is what makes Emberfall's `Level` f
 | `DEBUG_HOOK_ATTACHED` | Info | _(Studio only.)_ The Studio plugin finished its handshake and attached. |
 | `DEBUG_HOOK_ATTRIBUTION` | Info | _(Studio only.)_ The plugin turned write-source attribution on or off. |
 | `SERVER_STARTED` | Info | The Scribe server finished initializing, reporting the field count and the transport name. |
+| `OFFLINE_SERVER_STARTED` | Info | Scribe initialized the offline API for an [Open Cloud task](./open-cloud). Includes the template field count. |
 
 ??? note "Two lifecycle checks worth knowing"
     The client reports a shadowed **root** field at `Error`, on live servers as well as in Studio, because that is the case where `Data.Coins` silently turns from an accessor into a method.

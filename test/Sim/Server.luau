@@ -101,6 +101,36 @@ function Server.new(config)
 	return self
 end
 
+function Server.NewTask(config)
+	local built = Env.Build({
+		Sched = config.Sched,
+		Disk = config.Disk,
+		Bus = config.Bus,
+		Rng = Rng.Stream(config.Seed or 1, `guid.{config.JobId}`),
+		JobId = config.JobId,
+		PlaceId = config.PlaceId,
+	})
+	local Module = Loader.LoadChunk(Loader.Source(PROFILESTORE_PATH), built.Globals, `ProfileStore@{config.JobId}`)
+	for name, value in config.Constants or {} do
+		Module.SetConstant(name, value)
+	end
+	local bundle = Bundle.NewTask({
+		JobId = config.JobId,
+		Sched = config.Sched,
+		Rng = Rng.Stream(config.Seed or 1, `jitter.{config.JobId}`),
+		Template = config.Template,
+		Options = config.Options,
+		ProfileStore = Module,
+	})
+	return {
+		JobId = config.JobId,
+		Module = Module,
+		Env = built,
+		Bundle = bundle,
+		Data = bundle.Data,
+	}
+end
+
 --- One frame of THIS server, in the order Roblox runs one.
 ---
 --- The order is load-bearing, not cosmetic. Inbound frames arrive first, so a

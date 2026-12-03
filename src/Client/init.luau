@@ -19,6 +19,7 @@ local Signal = require(Internal.Signal)
 local Clock = require(script.Parent.Internal.Clock)
 local Rng = require(script.Parent.Internal.Rng)
 local Sched = require(Internal.Sched)
+local Runtime = require(Internal.Runtime)
 local Defaults = require(Internal.Defaults)
 -- For RequestFailed only: the identity Request appends to its own refusals.
 local Types = require(script.Parent.Types)
@@ -111,7 +112,7 @@ end
 function Client.new(options: any, compiled: Template.Compiled): any
 	-- Test seams: patching RunService itself is illegal on a real service Instance,
 	-- so without these nothing needing edit mode or the Studio hook runs in Studio.
-	local isRunning = if options.IsRunning ~= nil then options.IsRunning == true else RunService:IsRunning()
+	local isRunning = if options.IsRunning ~= nil then options.IsRunning == true else Runtime.Read().IsRunning
 	local devMode = if options.DevMode ~= nil then options.DevMode == true else RunService:IsStudio()
 	local editMode = not isRunning
 

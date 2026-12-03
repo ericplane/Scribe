@@ -876,6 +876,9 @@ local function typedApis(player: Player)
 	local sent: boolean = Data.SendMessage(12345, { Kind = "ping" })
 	Data.OnMessage:Connect(function(_p, _msg) end)
 	local _store = Data.ProfileStore
+	local description: Scribe.BundleDescription = Data.Describe()
+	local _field: Scribe.FieldDescription?, _board: Scribe.BoardDescription? =
+		description.Fields[1], description.Boards[1]
 
 	return purchases, lastResult, metrics, sent, saveP99
 end

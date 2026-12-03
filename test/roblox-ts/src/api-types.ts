@@ -106,6 +106,10 @@ export function checkAPI(player: Player): void {
     const [verdict] = server.Exchange.Attempt(player, [{ Path: ["Coins"], Kind: "Qty", Amount: 1 }], player, []);
     const result: "Committed" | "Aborted" | undefined = verdict;
     print(result);
+    const description: Scribe.BundleDescription = server.Describe();
+    const firstField: Scribe.FieldDescription | undefined = description.Fields[0];
+    const firstBoard: Scribe.BoardDescription | undefined = description.Boards[0];
+    print(description.Store.Mode, firstField?.Path, firstBoard?.Store);
     const health = server.GetLeaderboardStatus("Richest");
     if (health !== undefined) {
         const status: Scribe.LeaderboardStatus = health.Status;

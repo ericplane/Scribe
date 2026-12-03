@@ -152,7 +152,7 @@ Pass an array, set or `Flags` list whole. A shorter list drops the old tail, and
     Scribe validates dictionary keys, array layout, declared record fields, and container size. Numbers clamp by default; `BoundsPolicy = "Reject"` makes out-of-range numbers throw. Invalid enum members are always rejected. See [template validation](./templates#numbers-strings-and-enums).
 
 ??? note "How edit mode starts"
-    Scribe checks `RunService:IsRunning()` because `IsServer()` can be true in edit mode. It builds only the client preview: no transport folder or handshake is created. Accessing the shared module's `.Server` API in edit mode throws.
+    In Studio, `RunService:IsServer()` can be true even in edit mode. Scribe checks `IsRunning()` too. Edit mode builds the client preview without creating a transport folder or starting a handshake. Accessing `.Server` members there throws. In an [Open Cloud task](./open-cloud), `.Server` exposes the offline operations.
 
 ## Scribe Studio
 

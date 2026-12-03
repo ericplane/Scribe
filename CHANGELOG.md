@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.9.0
+
+Released 2026-12-03.
+
+Open Cloud tasks can now read and update saved profiles. Tools can also inspect the
+player template and leaderboards with `Data.Describe()`.
+
+### Behaviour changes
+
+- In an Open Cloud task, reading a live-only member such as `Data.WaitForData` raises
+  an error that names the member and lists the available offline operations.
+
+### Added
+
+- Open Cloud tasks can read, update, restore, export and erase saved profiles using
+  the same calls as a live server. Tasks can also read version history, queue a
+  message for a player and check when a periodic leaderboard resets.
+
+- `Data.Describe()` returns the store name, key prefix, mode, schema version, template
+  hash, player fields and leaderboard definitions. Global boards include their current
+  store name. The result can be encoded as JSON on a live server or in a task. Includes
+  Luau and roblox-ts types.
+
+- Task startup logs `OFFLINE_SERVER_STARTED`. Scribe skips player listeners, replication
+  and leaderboard workers in a task.
+
+### Fixed
+
+- Open Cloud tasks used to load the Studio edit-mode client. Calling
+  `Data.GetOffline(userId)` in a task now reads the profile.
+
+### Changed
+
+- Updated Lune to 0.11.2 and Selene to 0.33.0.
+
+### Documentation
+
+- The Open Cloud Tasks guide shows how to read a saved profile, inspect the bundle and
+  handle a timed-out write. Configuration, Testing and Offline Profiles link to it.
+
 ## 2.8.0
 
 Released 2026-11-22.

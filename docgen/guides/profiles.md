@@ -2,7 +2,7 @@
 
 Use these tools to inspect saved data, correct a profile, restore an older version, or erase a player's data.
 
-**Before you start:** the examples use the server's `Data` bundle and the `Coins`, `Gems`, and `Level` fields from [Emberfall](./emberfall). These operations take a Roblox `userId`, not a `Player`, and **all yield**. Run them in a server script. If an admin panel or [`Command`](/api/Server#Command) calls them, check that the caller has permission.
+**Before you start:** the examples use the server's `Data` bundle and the `Coins`, `Gems`, and `Level` fields from [Emberfall](./emberfall). Pass the player's Roblox `userId`. These calls **can yield**. Use a server script or an [Open Cloud task](./open-cloud). If an admin panel or [`Command`](/api/Server#Command) calls them, check that the caller has permission.
 
 - [Read saved data](#reading-a-stored-profile) to inspect a support issue.
 - [Edit a profile](#editing-an-offline-profile) to correct a value or grant compensation.
@@ -294,5 +294,6 @@ The [Scribe Studio](./studio-plugin) wraps the same operations in a Production p
 - [Session Lifecycle](./lifecycle) is the live half of this story, from join to final save.
 - [Migrating to Scribe](./migrating) covers importing profiles written by another library.
 - [Scribe Studio](./studio-plugin) puts these operations behind a panel instead of a command.
+- [Open Cloud Tasks](./open-cloud) shows how a support tool can run these calls outside the game.
 - [Monetization](./monetization) explains what lives in the reserved root a restore preserves.
 - [Diagnostics](./diagnostics) is where the offline read and version query failures surface.
