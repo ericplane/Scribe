@@ -1,6 +1,7 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import Icon from '../components/BrandIcon.astro';
+import ProjectFamily from '../components/ProjectFamily.astro';
 import SiteCredit from '../components/SiteCredit.astro';
 import manifest from '../../../wally.toml?raw';
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
@@ -79,7 +80,7 @@ const games = [
 
         <section class="start-section" aria-labelledby="choose-a-path">
             <span id="what-would-you-like-to-do"></span>
-            <div class="section-heading" data-reveal><div><p class="eyebrow">MAKE YOURSELF AT HOME</p><h2 id="choose-a-path">A clear next step.</h2></div><p>Start small, or go straight to what you need.<br />You do not have to learn everything at once.</p></div>
+            <div class="section-heading" data-reveal><div><p class="eyebrow">MAKE YOURSELF AT HOME</p><h2 id="choose-a-path">A clear next step.</h2></div><p>Start small, or go straight to what you need. <br />You do not have to learn everything at once.</p></div>
             <div class="path-grid">
                 {cards.map((card, index) => <a class="path-card" href={href(card.path)} data-reveal style={`--delay: ${index * 80}ms`}>
                     <div class="card-top"><span class="card-icon"><Icon name={card.icon} size={24} /></span><span class="card-number">0{index + 1}</span></div>
@@ -101,6 +102,7 @@ const games = [
             <p>Bringing an existing game? <a href={href('migrating')}>Read the migration guide <Icon name="arrow" size={15} /></a></p>
             <a href={href('cost')}>Understand performance <Icon name="arrow" size={15} /></a>
         </div>
+        <ProjectFamily />
         <footer id="get-scribe" class="scribe-home-footer"><a class="footer-brand" href={base}><img src={`${base}assets/logo.svg`} width="27" height="27" alt="" />Scribe</a><p>Made for the games you want to build.</p><div><a href="https://wally.run/package/ericplane/scribe">Wally</a><a href={`${href('getting-started')}#install`}>Install in Studio</a><a href="https://github.com/ericplane/Scribe">GitHub</a><span>MIT License</span></div><SiteCredit /></footer>
     </div>
 </StarlightPage>

@@ -278,6 +278,7 @@ html:not([data-has-sidebar]) .main-frame .content-panel:has(.scribe-home) .sl-co
 .path-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; }
 .path-card { display: flex; flex-direction: column; padding: 1.35rem 1.3rem; color: var(--scribe-ink); border: 1px solid var(--scribe-border); border-radius: .7rem; background: var(--scribe-surface); transition: background-color 160ms, border-color 160ms, transform 160ms; }
 .path-card:hover { border-color: var(--sl-color-accent); background: var(--scribe-surface-raised); transform: translateY(-3px); }
+.sl-markdown-content .scribe-home a.path-card[href]::after { display: none; }
 .path-card .card-icon svg, .path-card .card-link svg { transition: transform 200ms cubic-bezier(.2, .7, .2, 1); }
 .path-card:hover .card-icon svg { transform: translateY(-2px) scale(1.06); }
 .path-card:hover .card-link svg { transform: translateX(3px); }
@@ -363,10 +364,7 @@ html:not([data-has-sidebar]) .main-frame .content-panel:has(.scribe-home) .sl-co
     .scribe-home-footer > div { width: 100%; flex-wrap: wrap; }
 }
 @media (max-width: 30rem) {
-    .scribe-brand-version { display: none; }
-}
-@media (max-width: 24rem) {
-    html[data-has-sidebar] .scribe-brand-divider, html[data-has-sidebar] .scribe-brand-label { display: none; }
+    .scribe-brand-divider, .scribe-brand-label, .scribe-brand-version { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0ms !important; }

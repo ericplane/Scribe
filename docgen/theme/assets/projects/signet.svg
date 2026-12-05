@@ -1,0 +1,20 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title">
+  <title id="title">Signet</title>
+  <defs>
+    <linearGradient id="accent" x1="28" y1="30" x2="100" y2="98" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#289eeb"/>
+      <stop offset="1" stop-color="#66e2f2"/>
+    </linearGradient>
+    <clipPath id="split">
+      <rect width="128" height="48"/>
+      <rect y="80" width="128" height="48"/>
+      <path d="M0 48 H65 L55 80 H0 Z M73 48 H128 V80 H63 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#15151a"/>
+  <rect x="2" y="2" width="124" height="124" rx="22" fill="none"
+        stroke="#26262e" stroke-width="1"/>
+  <path d="M90 44 L64 29 L38 44 V55 L90 73 V84 L64 99 L38 84"
+        fill="none" stroke="url(#accent)" stroke-width="14"
+        stroke-linecap="round" stroke-linejoin="round" clip-path="url(#split)"/>
+</svg>

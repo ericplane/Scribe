@@ -1,0 +1,40 @@
+---
+// The homepage's row of sibling projects (src/projects.ts), drawn with the homepage's own card classes.
+import Icon from './BrandIcon.astro';
+import { projectItems } from '../projects';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const items = projectItems(Astro.site, base);
+---
+<section class="family-section" aria-labelledby="family-heading">
+    <div class="section-heading" data-reveal><div><p class="eyebrow">PART OF A FAMILY</p><h2 id="family-heading">Made to fit together.</h2></div><p>Each one stands on its own. <br />Use one, or pair them as your game grows.</p></div>
+    <div class="path-grid family-grid">
+        {items.map((project, index) => project.href !== undefined ? (
+            <a class="path-card" href={project.current ? `${base}getting-started/` : project.href} data-reveal style={`--delay: ${index * 80}ms`}>
+                <div class="card-top"><img src={project.logoSrc} width="36" height="36" alt="" />{project.current && <span class="card-number">You're here</span>}</div>
+                <h3>{project.name}</h3>
+                <p class="card-description">{project.blurb}.</p>
+                <span class="card-link">{project.current ? 'Browse the docs' : `Visit ${project.name}`}<Icon name="arrow" size={19} /></span>
+            </a>
+        ) : (
+            <div class="path-card soon" data-reveal style={`--delay: ${index * 80}ms`}>
+                <div class="card-top"><img src={project.logoSrc} width="36" height="36" alt="" /><span class="card-number">Soon</span></div>
+                <h3>{project.name}</h3>
+                <p class="card-description">{project.blurb}.</p>
+                <span class="card-link">Coming soon</span>
+            </div>
+        ))}
+    </div>
+</section>
+
+<style>
+    .family-section { padding-block: 1rem 4.5rem; }
+    .family-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card-top img { border-radius: .45rem; }
+    .soon { pointer-events: none; }
+    .soon .card-link { color: var(--sl-color-gray-3); }
+    @media (max-width: 55rem) {
+        .family-section { padding-block: .5rem 3rem; }
+        .family-grid { grid-template-columns: 1fr; }
+    }
+</style>
