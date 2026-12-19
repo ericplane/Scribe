@@ -93,7 +93,7 @@ return Scribe({
     ProfileStoreIndex = "EmberfallPlayerData",
     ProfileKeyPrefix = "PLAYER_",
 
-    ImportLegacyData = function(player, userId)
+    ImportLegacyData = function(player, userId): { [string]: any }?
         local old = OldEmberfallStore:Get(userId) -- may yield, which is fine here
         if old == nil then
             return nil -- nothing to carry over, so treat them as a new player
@@ -152,7 +152,7 @@ Scribe never adopts a top-level key beginning with `_Scribe`. That covers the re
     ```lua
     FirstJoined = 0, -- in your template
 
-    ImportLegacyData = function(player, userId)
+    ImportLegacyData = function(player, userId): { [string]: any }?
         local old = OldEmberfallStore:Get(userId)
         if old == nil then
             return nil
@@ -182,7 +182,7 @@ Camp = Scribe.ArrayOf({
     Id = Scribe.String("", { MaxLength = 32 }),
 }, { MaxItems = 100 }),
 
-ImportLegacyData = function(player, userId)
+ImportLegacyData = function(player, userId): { [string]: any }?
     local old = OldEmberfallStore:Get(userId)
     if old == nil then
         return nil
@@ -211,7 +211,7 @@ A real migration rarely reads one key. A main store, a sharded copy and three Or
 The hook receives a third argument for exactly this:
 
 ```lua
-ImportLegacyData = function(player, userId, migration)
+ImportLegacyData = function(player, userId, migration: Scribe.MigrationContext)
     local ok, done = migration.AwaitBudget("GetSortedAsync", 3)
     local boards = if ok then readThreeOrderedStores(userId) else {}
     done()

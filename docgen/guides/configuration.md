@@ -396,7 +396,7 @@ Absent, the policy follows [`DevMode`](#diagnostics): `"Warn"` while you develop
 | `StudioHook` | `boolean?` | `false` | Attaches the Studio debug hooks [Scribe Studio](./studio-plugin) reads, on the server and on each client. Inert outside Studio. Off by default because the hooks record every op, log line and send from the moment the bundle starts, whether or not the plugin is open. |
 
 ??? note "Exactly what `DevMode` gates"
-    It supplies the default for [`SchemaPolicy`](#checking-stored-data-against-the-template), and it gates `UNKNOWN_ROOT_KEYS`, the **server-side** `API_NAME_COLLISION` scan, `UNDECLARED_PERK`, `UNDECLARED_CATEGORY`, `UNKNOWN_OWNS_KEY`, `ECONOMY_FIELD_UNDECLARED`, `ECONOMY_FIELDS_OVERFLOW`, `LB_UNKNOWN_BOARD`, and the `DEV_WARNING` a `Decrement` with a negative delta fires. The client-side name-collision scan is ungated and logs at Error on live servers too.
+    It supplies the default for [`SchemaPolicy`](#checking-stored-data-against-the-template), and it gates `UNKNOWN_ROOT_KEYS`, the **server-side** `API_NAME_COLLISION` scan, `UNDECLARED_PERK`, `UNDECLARED_CATEGORY`, `UNKNOWN_OWNS_KEY`, `ECONOMY_FIELD_UNDECLARED`, `ECONOMY_FIELDS_OVERFLOW`, `LB_UNKNOWN_BOARD`, and the `DEV_WARNING` a `Decrement` with a negative amount fires. The client-side name-collision scan is ungated and logs at Error on live servers too.
 
     Set it `true` in a headless or CI run, where the Studio default is `false` and every one of those warnings is otherwise absent. Set it `false` to quiet them inside Studio. It is independent of the `UNKNOWN_OPTION` scan, which is Studio-only either way, and of `StudioHook`, which is what gates the debug hooks [Scribe Studio](./studio-plugin) reads.
 

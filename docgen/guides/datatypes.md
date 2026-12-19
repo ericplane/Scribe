@@ -17,6 +17,7 @@ They read and write like any other field:
 
 ```lua
 local data = Data.WaitForData(player)
+if not data then return end
 
 data.Checkpoint.Set(character.PrimaryPart.Position)
 

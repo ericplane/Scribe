@@ -1,0 +1,184 @@
+# gloss: checks the docs against the code and writes the docs site.
+#
+#   gloss check          missing, wrong and broken docs, guide examples, and the docs
+#                        against the types luau-lsp computes
+#   gloss emit           the site's pages into docs-site (npm run dev watches)
+#   gloss api --write    the API snapshots in api/, after a change to the public API
+#   gloss dts --write    the doc comments types/*.d.ts lacks, from the Luau docs
+#
+# docs-site's npm scripts run gloss: `generate`, `dev` and `build` write the pages, and
+# `check` runs `gloss check --examples names --no-probe`, the checks that need no luau-lsp,
+# then `gloss api --check`, which fails while a snapshot is out of date.
+# The files gloss reads besides this one are in docgen/gloss.
+
+[check]
+example = "typecheck"
+# Compare the docs with the types the probes compute ([probe] below; needs luau-lsp).
+probe = "on"
+
+# The guides' code blocks are type-checked in a place built from the mounts below, with
+# luau-lsp from rokit.toml.
+[example]
+guides = ["docgen/guides/*.md"]
+prelude = "docgen/gloss/prelude.luau"
+# Annotations for single code blocks (the module a block stands for, no-check, expected
+# errors), by guide and line. Update a line number when the block above it moves.
+overlay = "docgen/gloss/overlay.json"
+# The root globalTypes.d.luau is older; this one matches luau-lsp 1.70.1.
+definitions = ".cache/luau-lsp-1.70.1/globalTypes.d.luau"
+
+[example.mount]
+"ReplicatedStorage/Packages/Scribe" = "default.project.json"
+"ServerScriptService/ScribeLeaderstats" = "addons/leaderstats/ScribeLeaderstats.luau"
+"ServerStorage/ScribeTelemetry" = "addons/telemetry/ScribeTelemetry"
+"ReplicatedStorage/Shared/ScribeVide" = "addons/ui/ScribeVide.luau"
+# A support module: the running example as the whole guide set extends it page by page.
+"ReplicatedStorage/Shared/EmberfallData" = "docgen/gloss/EmberfallData.luau"
+# monetization.md's Grant clones a tool from this folder of the reader's place.
+"ServerStorage/Tools" = "docgen/gloss/Tools.project.json"
+
+# Type probes (`gloss probe`, and `gloss check` with probe = "on"): the types luau-lsp gives
+# Scribe's API members, in the example place above.
+[probe]
+# A typed store with one template field of each node kind.
+fixture = "docgen/gloss/probe.luau"
+prelude = [
+    'local ReplicatedStorage = game:GetService("ReplicatedStorage")',
+    "local Scribe = require(ReplicatedStorage.Packages.Scribe)",
+    "local Data = require(ReplicatedStorage.Shared.ProbeFixture)",
+    "local player: Player = nil :: any",
+    "local node = Data.Server[player]",
+]
+# Entries that sum up members whose types differ by kind of node, so that no one type fits:
+# `Toggle` is a boolean's `Toggle(replicate)` and the flags' `Toggle(name, replicate)`,
+# `Remove` an array's `Remove(index)`, a dictionary's `Remove(key)` and a set's
+# `Remove(value)`, `Has` takes an element on an array or set and a member name on flags,
+# `Child` returns whichever node its key names, and `Increment` and `Decrement` take and
+# return numbers on a number field and big values on a big one. They are probed, but not
+# checked against the docs.
+summaries = [
+    "Value.Toggle", "Value.Remove", "Value.Has", "Value.Child", "Value.Increment",
+    "Value.Decrement",
+]
+
+[probe.roots]
+# Everything under `Scribe.new()` is built by type functions; the fixture's store is `Data`.
+"Scribe.new()" = "Data"
+# A Value member on each kind of node; the ones a kind lacks are reported per variant.
+Value = [
+    "node.Coins", "node.Essence", "node.Music", "node.Title", "node.Settings", "node.XpBoost",
+    "node.RecentRuns", "node.Inventory", "node.Unlocked", "node.Friends", "node.Stats", "node",
+]
+BigValue = "node.Essence.Get()"
+Signal = "Scribe.OnIssue"
+Connection = "Scribe.OnIssue:Connect(function() end)"
+
+[probe.expr]
+"Scribe.__call" = "Scribe.new"
+
+[probe.display]
+# The fixture's accessor tree is a giant structural type; show it by this name, and the
+# data it reads by `Data`.
+"Value<Data>" = "node"
+"Data" = "node.Get()"
+# What a Big field reads back: a recursive type built by a type function, not the shallow
+# `BigValue` alias.
+"BigValue" = "node.Essence.Get()"
+
+# What the names in doc types stand for on a concrete node, as Luau types, for checking the
+# docs. `$root` is the expression a member is reached from (`node.Coins` for
+# `node.Coins.Get`). The most specific key wins: a probe expression, a member, a root, then a
+# container.
+[probe.placeholders]
+# `T` is the node's value; `K` and `V` are a child's key and value.
+Value = { T = "typeof($root.Get())", K = "keyof<typeof($root.Get())>", V = "index<typeof($root.Get()), K>" }
+# Arrays, and maps (kept as arrays), are keyed by index.
+"node.RecentRuns" = { K = "number" }
+"node.Friends" = { K = "number" }
+# For the collection members, `T` is one element.
+"Value.Add" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.Insert" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.RemoveValue" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.Find" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.Has" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.OnInsert" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.OnRemove" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.OnKeyAdded" = { T = "typeof($root.Get()[(nil :: any)])" }
+"Value.OnKeyRemoved" = { T = "typeof($root.Get()[(nil :: any)])" }
+# What a signal passes its handlers: `Fire`'s `T...`, one value on `OnIssue`.
+Signal = { T = "typeof($root:Wait())" }
+# `Get` and `WaitForData` return a player's root node.
+Server = { Value = "typeof(node)" }
+# `PurchaseSpec`, written without its type argument, is the spec for the bundle's template.
+"Server.Purchase" = { PurchaseSpec = "Scribe.PurchaseSpec<Data.Template>" }
+
+# The docs site (`gloss emit`). The playground's assets are built after it from this
+# model by docgen/playground/gloss_api.py, and `copy` never deletes them.
+[docs]
+guides = "docgen/guides"
+
+[output.starlight]
+dir = "docs-site/src/content/docs"
+packages = ["scribe"]
+llms = "docs-site/public/llms.txt"
+site = "https://scribe.ericplane.dev"
+edit-url = "https://github.com/ericplane/Scribe/edit/main/"
+source-url = "https://github.com/ericplane/Scribe/blob/main/"
+last-updated = true
+clean = true
+details-class = "scribe-details"
+# A page of the site that is not generated content (src/pages/playground.astro).
+routes = ["playground"]
+types-intro = """
+The exported shapes that the signatures on the other API pages name.
+Every one of them is reachable through the module you required, so you can annotate
+your own locals with `Scribe.LeaderboardEntry` and get the same checking Scribe uses
+internally. Nothing here is something you construct by hand unless the entry says so.
+"""
+order = ["Scribe", "Server", "Client", "Value", "BigValue", "Signal", "Connection"]
+
+[output.starlight.pages]
+# The intro is published as getting-started.
+"getting-started.md" = "docgen/guides/intro.md"
+"changelog.md" = { source = "CHANGELOG.md", toc = 2 }
+
+[output.starlight.copy]
+"docs-site/public/assets" = "docgen/theme/assets"
+
+# roblox-ts declarations: `gloss check` compares their names and parameters with the Luau
+# API. "fill": `gloss dts --write` adds the doc comments they lack from the Luau docs, and the
+# comments already there, in their own wording, stay.
+[dts]
+docs = "fill"
+
+[[dts.packages]]
+package = "scribe"
+files = ["types/index.d.ts", "types/api.d.ts", "types/common.d.ts", "types/schema.d.ts"]
+# The accessor class is the `Accessor` type in TypeScript.
+names = { Value = "Accessor" }
+# Scribe fires and destroys its signals; users only connect to them.
+skip = ["Signal:Fire", "Signal:Destroy"]
+
+[[dts.packages]]
+package = "ScribeLeaderstats"
+files = ["types/addons/leaderstats.d.ts"]
+
+[[dts.packages]]
+package = "ScribeTelemetry"
+files = ["types/addons/telemetry.d.ts"]
+
+# The UI adapters skip the UI libraries' own types, which TypeScript takes from their packages.
+[[dts.packages]]
+package = "ScribeReact"
+files = ["types/addons/react.d.ts"]
+skip = ["Disconnect", "Readable", "Binding", "React"]
+
+[[dts.packages]]
+package = "ScribeVide"
+files = ["types/addons/vide.d.ts"]
+skip = ["Disconnect", "Readable", "Source", "Vide"]
+
+[[dts.packages]]
+package = "ScribeFusion"
+files = ["types/addons/fusion.d.ts"]
+skip = ["Disconnect", "Readable", "Fusion"]

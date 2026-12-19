@@ -33,7 +33,7 @@ Create a server Script:
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
-local Data = require(ReplicatedStorage.GameData).Server
+local Data = require(ReplicatedStorage.Shared.GameData).Server
 local Leaderstats = require(ServerScriptService.ScribeLeaderstats)
 
 local display = Leaderstats.Start(Data, {

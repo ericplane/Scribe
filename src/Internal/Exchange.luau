@@ -24,19 +24,29 @@ local DEFAULT_DEADLINE = 20
 --- No digest, no role, no payload: the payload is the stored form and may be packed, so
 --- handing it out would put buffers in front of game code for no benefit.
 export type OpenLeg = {
+	--- the path the value came from, or is going to
 	Path: { string | number },
+	--- "Key", "Qty" or "Stack"
 	Kind: string,
+	--- the container key, where the leg has one
 	Key: any?,
+	--- how much, for a Qty or Stack leg
 	Amount: number?,
 }
 
 --- What a profile still has in flight, and what it is holding while it does.
 export type OpenExchange = {
+	--- the exchange id, which the operator verbs take
 	Id: string,
+	--- how far this exchange got
 	State: "Claimed" | "Staked" | "Delivering",
+	--- the counterparty's UserId
 	Partner: number?,
+	--- what this player handed over
 	Staked: { OpenLeg }, -- what this profile handed over
+	--- what this player is owed
 	Owed: { OpenLeg }, -- what this profile is owed
+	--- Unix timestamp the exchange reached its current state
 	Since: number?,
 }
 

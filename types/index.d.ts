@@ -2,14 +2,26 @@ import type * as Schema from "./schema";
 import type * as API from "./api";
 import type * as Common from "./common";
 
+/**
+ * The module you require and call. `Scribe(options)` compiles your template and returns a
+ * `{ Server, Client }` bundle. Use `.Server` on the server and `.Client` on the client from the
+ * same shared module. Every option the table accepts is documented in
+ * [Configuration](https://scribe.ericplane.dev/configuration/).
+ */
 declare const Scribe: Scribe.ScribeModule;
 
 declare namespace Scribe {
+    /**
+     * The module itself: every `Scribe.*` declarator and helper, plus the call signature that
+     * builds a [`Bundle`](https://scribe.ericplane.dev/api/types/#bundle). Name it when you pass
+     * the module around.
+     */
     interface ScribeModule {
         /** Creates the server and client APIs from a shared template. */
         <T, S = {}, C = {}>(options: API.ScribeOptions<T, S, C>): API.Bundle<T, S, C>;
         /** Creates the server and client APIs from a shared template. */
         readonly new: <T, S = {}, C = {}>(this: void, options: API.ScribeOptions<T, S, C>) => API.Bundle<T, S, C>;
+        /** The library version (e.g. `"1.0.0"`). */
         readonly Version: string;
         /** Keeps a field and its subtree off the client. */
         readonly ServerOnly: <T>(this: void, value: T) => Schema.ServerOnly<T>;
@@ -36,7 +48,7 @@ declare namespace Scribe {
         /** Computes a read-only field from paths; annotate compute arguments explicitly. */
         readonly Derived: <T, A extends unknown[]>(this: void, output: T, inputs: readonly string[], compute: (this: void, ...args: A) => Schema.ValueOf<T>) => Schema.Derived<T>;
         /** Allows an absent leaf value without seeding the inner default. */
-        readonly Optional: <T>(this: void, value: T) => Schema.Optional<T>;
+        readonly Optional: <T>(this: void, inner: T) => Schema.Optional<T>;
         /** Declares a typed array with optional size and eviction limits. */
         readonly ArrayOf: <T>(this: void, shape: T, options?: ArrayOpts) => Schema.ArrayOf<T>;
         /** Declares unique scalar members with an optional size limit. */
@@ -119,25 +131,108 @@ declare namespace Scribe {
             readonly Pack: <K extends keyof DatatypeValues>(this: void, name: K, value: DatatypeValues[K], precision?: K extends "CFrame" ? "exact" : never) => buffer;
             /** Decodes a buffer into the named datatype. */
             readonly Unpack: <K extends keyof DatatypeValues>(this: void, name: K, bytes: buffer) => DatatypeValues[K];
-            readonly NONFINITE: "Scribe:nonfinite:";
         };
 
     }
 
-    interface NumberMeta { Min?: number; Max?: number; }
+    /**
+     * The bounds table accepted by [`Scribe.Int`](https://scribe.ericplane.dev/api/scribe/#int) and
+     * read back from a field as `Value.Min` and `Value.Max`.
+     */
+    interface NumberMeta {
+        /** lowest accepted value; a write below it clamps or rejects per BoundsPolicy */
+        Min?: number;
+        /** highest accepted value */
+        Max?: number;
+    }
     interface DatatypeValues {
         Vector3: Vector3; Vector2: Vector2; Vector3int16: Vector3int16; Vector2int16: Vector2int16;
         CFrame: CFrame; Color3: Color3; BrickColor: BrickColor; UDim: UDim; UDim2: UDim2;
         Rect: Rect; NumberRange: NumberRange; NumberSequence: NumberSequence; ColorSequence: ColorSequence;
         DateTime: DateTime; EnumItem: EnumItem; Font: Font; PhysicalProperties: PhysicalProperties;
     }
-    interface FloatMeta extends NumberMeta { Precision?: number | "f32"; }
-    interface BigMeta { Min?: number | string; Max?: number | string; }
+    /**
+     * The options table for [`Scribe.Number`](https://scribe.ericplane.dev/api/scribe/#number).
+     * `Precision` is the only thing that narrows the field on the wire, and declaring Min and Max
+     * alone does not imply it. [`Scribe.Int`](https://scribe.ericplane.dev/api/scribe/#int) takes
+     * Min and Max but refuses Precision, because a bounded integer already packs from its own
+     * bounds and there would be nothing left for Precision to say.
+     */
+    interface FloatMeta extends NumberMeta {
+        /** opt in to a narrower wire form; omit to keep the full f64 */
+        Precision?: number | "f32";
+    }
+    /**
+     * The options table for [`Scribe.Big`](https://scribe.ericplane.dev/api/scribe/#big). A bound
+     * past 1.8e308 has to be written as a numeric string, because a larger Lua literal is already
+     * `math.huge` and the template validator rejects that. Emberfall caps prestige currency with
+     * `Scribe.Big(0, { Max = "1e400" })`.
+     */
+    interface BigMeta {
+        /** lowest accepted value */
+        Min?: number | string;
+        /** highest accepted value */
+        Max?: number | string;
+    }
+    /**
+     * The options table accepted by
+     * [`Scribe.String`](https://scribe.ericplane.dev/api/scribe/#string).
+     */
     interface StringMeta { MaxLength?: number; }
-    interface CFrameMeta { Precision?: "exact"; }
-    interface ArrayOpts { MaxItems?: number; Evict?: "Front" | "Back"; }
-    interface SetOpts { MaxItems?: number; }
-    interface DictOpts { MaxKeys?: number; MaxKeyLength?: number; }
+    /**
+     * The options table for [`Scribe.CFrame`](https://scribe.ericplane.dev/api/scribe/#cframe). A
+     * CFrame packs lossily by default, which is what you want for a saved checkpoint or camera.
+     * `"exact"` is the only other value, because a CFrame has no intermediate widths to offer the
+     * way a float does.
+     */
+    interface CFrameMeta {
+        /** store and send the full-fidelity CFrame instead of the packed one */
+        Precision?: "exact";
+    }
+    /**
+     * The options table for [`Scribe.ArrayOf`](https://scribe.ericplane.dev/api/scribe/#arrayof),
+     * and the only container options that include Evict. Without MaxItems the array grows
+     * unbounded, which is how a profile quietly outgrows its DataStore budget. Emberfall keeps a
+     * rolling combat log with
+     * `Scribe.ArrayOf(Scribe.String(""), { MaxItems = 50, Evict = "Front" })`. See
+     * [Containers](https://scribe.ericplane.dev/containers/).
+     */
+    interface ArrayOpts {
+        /** cap on length; growth past it is refused unless Evict is set */
+        MaxItems?: number;
+        /** turn the cap into a rolling window, dropping from that end */
+        Evict?: "Front" | "Back";
+    }
+    /**
+     * The options table for [`Scribe.SetOf`](https://scribe.ericplane.dev/api/scribe/#setof). The
+     * cap always refuses rather than evicting, and Evict itself is rejected as an unknown option
+     * here, because a set has no oldest member to drop.
+     */
+    interface SetOpts {
+        /** cap on membership; growth past it is refused */
+        MaxItems?: number;
+    }
+    /**
+     * The options table for [`Scribe.DictOf`](https://scribe.ericplane.dev/api/scribe/#dictof) and
+     * [`Scribe.MapOf`](https://scribe.ericplane.dev/api/scribe/#mapof). Both caps matter because
+     * keys are attacker-controlled the moment a client command can name one, and an unbounded key
+     * set is the quickest way past a profile's size limit. MaxKeyLength counts bytes rather than
+     * characters, and an integer [`Scribe.MapOf`](https://scribe.ericplane.dev/api/scribe/#mapof)
+     * refuses it outright, where it would read as a cap that does nothing.
+     */
+    interface DictOpts {
+        /** cap on how many keys the container may hold */
+        MaxKeys?: number;
+        /** cap on the byte length of any one key, string keys only */
+        MaxKeyLength?: number;
+    }
+    /**
+     * The key type you name in the first argument to
+     * [`Scribe.MapOf`](https://scribe.ericplane.dev/api/scribe/#mapof). It is a declaration rather
+     * than a hint. A DataStore serializes every object key to a string, so an integer map would
+     * come back holding `"123"` where it stored `123`; the declared type is what lets Scribe
+     * convert the keys back unambiguously on load.
+     */
     type MapKeyType = "integer" | "string";
     export type ServerOnly<T> = Schema.ServerOnly<T>;
     export type Shared<T> = Schema.Shared<T>;
@@ -265,19 +360,67 @@ declare namespace Scribe {
     export type PeriodResetOptions = Common.PeriodResetOptions;
     export type MockState = Common.MockState;
     interface ScribeModule {
+        /**
+         * Every value [`Server.WaitForData`](https://scribe.ericplane.dev/api/server/#waitfordata)
+         * and the `SessionEnded` signal can report, as a frozen table, so you can branch on a
+         * constant instead of a hand-typed string:
+         */
         readonly Reason: { readonly LoadFailed: "load-failed"; readonly MigrationFailed: "migration-failed"; readonly Erasing: "erasing"; readonly SessionEnded: "session-ended"; readonly PlayerLeft: "player-left"; readonly Shutdown: "shutdown"; readonly StillLoading: "still-loading"; readonly Timeout: "timeout"; };
+        /** The reasons Scribe answers a `Client.Request` with, as named constants. */
         readonly RequestReason: { readonly RateLimited: "rate-limited"; readonly NotReady: "not-ready"; readonly UnknownCommand: "unknown-command"; readonly BadArgs: "bad-args"; readonly BadIdempotencyKey: "bad-idempotency-key"; readonly Error: "error"; readonly ReplyEncodeFailed: "reply-encode-failed"; readonly Timeout: "timeout"; readonly SendFailed: "send-failed"; readonly EditMode: "edit-mode"; readonly MockError: "mock-error"; };
+        /**
+         * The fixed refusals of
+         * [`Server.Purchase`](https://scribe.ericplane.dev/api/server/#purchase). A `Grant` that
+         * throws passes its own error text through instead, so a non-member reason is a failed
+         * grant.
+         */
         readonly PurchaseReason: { readonly DataNotLoaded: "player data not loaded"; readonly InvalidCostSpec: "invalid Cost spec"; readonly InvalidCostAmount: "invalid Cost amount"; readonly InvalidCostPath: "invalid cost path"; readonly CostPathNotSpendable: "cost path is not a spendable number"; readonly InsufficientFunds: "insufficient funds"; readonly PaidRandomRestricted: "paid random items are not available for this account"; readonly PolicyPending: "cannot check account settings right now; try again in a moment"; readonly InvalidIdempotencyKey: "invalid IdempotencyKey"; };
+        /**
+         * The fixed refusals of
+         * [`Server.PromptGift`](https://scribe.ericplane.dev/api/server/#promptgift). Two further
+         * refusals are interpolated with the offending value and so cannot be constants: an unknown
+         * product name, and a failed purchase prompt.
+         */
         readonly GiftReason: { readonly ProductRetired: "product retired"; readonly BuyerDataNotLoaded: "buyer data not loaded"; readonly InvalidRecipient: "invalid recipient"; readonly CannotGiftYourself: "cannot gift yourself"; readonly GiftCooldown: "gift cooldown"; readonly TooManyPending: "too many pending gifts"; readonly DataServicesDown: "data services are experiencing issues; try again later"; readonly RecipientAlreadyOwns: "recipient already owns this"; readonly CreditReserveFailed: "could not reserve gift credit; try again later"; readonly DeliveryFailed: "could not deliver gift; try again later"; readonly DeliveryUnconfirmed: "gift delivery could not be confirmed; do not send it again"; readonly AlreadyPending: "a gift of this item is already pending; try again shortly"; readonly IntentRecordFailed: "could not record gift intent; try again later"; readonly PaidRandomRestricted: "paid random items are not available for this account"; readonly PolicyPending: "cannot check account settings right now; try again in a moment"; };
+        /**
+         * The members are `Purchasable`, `Owned`, `PaidRandomRestricted`, `PolicyPending` and
+         * `NotLoaded`. Each one's string is in the
+         * [Monetization](https://scribe.ericplane.dev/monetization/#paid-random-items) guide.
+         */
         readonly ProductState: { readonly Purchasable: "purchasable"; readonly Owned: "owned"; readonly PaidRandomRestricted: "paid-random-restricted"; readonly PolicyPending: "policy-pending"; readonly NotLoaded: "not-loaded"; };
+        /** The kinds of replication op, as named constants. */
         readonly OpKind: { readonly Init: "Init"; readonly Set: "Set"; readonly Insert: "Insert"; readonly Remove: "Remove"; readonly Clear: "Clear"; };
+        /**
+         * The log levels, as named constants, for
+         * [`Scribe.GetRecentLogs`](https://scribe.ericplane.dev/api/scribe/#getrecentlogs) filters.
+         */
         readonly LogLevel: { readonly Debug: "Debug"; readonly Info: "Info"; readonly Warn: "Warn"; readonly Error: "Error"; readonly Fatal: "Fatal"; };
+        /**
+         * The log categories, as named constants, for
+         * [`Scribe.GetRecentLogs`](https://scribe.ericplane.dev/api/scribe/#getrecentlogs) filters.
+         */
         readonly LogCategory: { readonly Persistence: "Persistence"; readonly Replication: "Replication"; readonly Transport: "Transport"; readonly Commands: "Commands"; readonly Leaderboards: "Leaderboards"; readonly Monetization: "Monetization"; readonly Gifting: "Gifting"; readonly Integrity: "Integrity"; readonly Lifecycle: "Lifecycle"; readonly Derived: "Derived"; readonly Exchanges: "Exchanges"; };
+        /**
+         * The DataStore health states, as named constants. See
+         * [`Scribe.GetStatus`](https://scribe.ericplane.dev/api/scribe/#getstatus) and
+         * [`Client.GetServiceStatus`](https://scribe.ericplane.dev/api/client/#getservicestatus).
+         */
         readonly Status: { readonly Healthy: "Healthy"; readonly Degraded: "Degraded"; readonly Outage: "Outage"; };
+        /** The per-board states returned by Server.GetLeaderboardStatus. */
         readonly LeaderboardStatus: { readonly Starting: "Starting"; readonly Healthy: "Healthy"; readonly Degraded: "Degraded"; };
+        /**
+         * A profile's session states, as named constants. See
+         * [`Server.GetState`](https://scribe.ericplane.dev/api/server/#getstate).
+         */
         readonly SessionState: { readonly Loading: "Loading"; readonly Ready: "Ready"; readonly SessionEnded: "SessionEnded"; };
+        /** The loading stages returned as the second value from Server.GetState. */
         readonly LoadPhase: { readonly WaitingForErase: "WaitingForErase"; readonly AcquiringSession: "AcquiringSession"; readonly ReadingProfile: "ReadingProfile"; readonly Retrying: "Retrying"; readonly Initializing: "Initializing"; readonly Importing: "Importing"; readonly ImportThrottled: "ImportThrottled"; };
+        /** The root visibilities, as named constants. */
         readonly Visibility: { readonly Replicated: "Replicated"; readonly ServerOnly: "ServerOnly"; readonly Shared: "Shared"; };
+        /**
+         * The same table as [`Scribe.Reason`](https://scribe.ericplane.dev/api/scribe/#reason),
+         * under the name of the type it holds. `Scribe.Reason` is the older name and both stay.
+         */
         readonly LifecycleReason: ScribeModule["Reason"];
     }
 }

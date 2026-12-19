@@ -1088,7 +1088,7 @@ local function validateWrite(
 			-- cannot fail on the Precision itself.
 			local ok, packed = pcall(Datatypes.Pack, name, value, schema.Precision)
 			if not ok then
-				if type(packed) == "string" and string.find(packed, Datatypes.NONFINITE, 1, true) then
+				if type(packed) == "string" and string.find(packed, "Scribe:nonfinite:", 1, true) then
 					anomaly(tree, path, value, "NonFiniteComponent")
 					validationError(path, `{name} has a NaN/inf component`)
 				end
@@ -2976,16 +2976,16 @@ end
 	@function Update
 	@within Value
 	@tag Core
-	@param transform (current: T) -> T
+	@param callback (current: T) -> T
 	@param replicate boolean?
 	@return T
-	Reads the current value, passes it to `transform`, and writes the result: a
+	Reads the current value, passes it to `callback`, and writes the result: a
 	convenient read-modify-write. Pass `replicate = false` to keep the write
 	server-only.
 
-	On a table field `transform` receives exactly what [Value.Get] returns, which is
+	On a table field `callback` receives exactly what [Value.Get] returns, which is
 	the **stored table, not a copy**. Mutating it in place edits authoritative state
-	directly, and a transform that throws after mutating leaves that edit in the
+	directly, and a callback that throws after mutating leaves that edit in the
 	profile with no `Changed` fired and no replication op emitted, so it saves and
 	every client mirror stays behind it. Build a new table and return that, or start
 	from [Value.Clone]. A scalar field has none of this.
@@ -3085,11 +3085,13 @@ end
 	@function Increment
 	@within Value
 	@tag Numbers
-	@param amount number
-	@param meta EconomyMeta?
-	@return number
-	Number fields only. Adds `amount` and returns the new value. Pass `false`
-	instead of `meta` to keep the write server-only.
+	@param amount number | string | BigValue
+	@param tagsOrReplicate (EconomyMeta | boolean)?
+	@return number | BigValue
+	Number and [Scribe.Big] fields only. Adds `amount` and returns the new value. On a
+	big field `amount` may also be a numeric string or a big value, and the new value
+	comes back as a [BigValue]. Pass `false` as `tagsOrReplicate` to keep the write
+	server-only.
 
 	Pass an [EconomyMeta](../economy.md) table to auto-emit an economy event
 	(`AnalyticsService:LogEconomyEvent`): the currency is this field's name, the
@@ -3102,7 +3104,7 @@ end
 	`Qty = Scribe.Int(1, { Min = 1, Max = 999 })`, so
 	`data.Inventory.Emberblade.Qty.Increment(2)` materializes the entry and returns
 	`3` rather than `2`. A [Scribe.Optional] leaf has no default to start from, so
-	`Increment` on an absent one is an error, as it is on a non-number `amount` and
+	`Increment` on an absent one is an error, as it is on a non-numeric `amount` and
 	on a field whose current value is not a number.
 ]=]
 
@@ -3110,11 +3112,11 @@ end
 	@function Decrement
 	@within Value
 	@tag Numbers
-	@param amount number
-	@param meta EconomyMeta?
-	@return number
-	Number fields only. Subtracts `amount` and returns the new value. Like
-	[Value.Increment] but the economy flow defaults to `Sink`. See the
+	@param amount number | string | BigValue
+	@param tagsOrReplicate (EconomyMeta | boolean)?
+	@return number | BigValue
+	Number and [Scribe.Big] fields only. Subtracts `amount` and returns the new value.
+	Like [Value.Increment] but the economy flow defaults to `Sink`. See the
 	[Economy Analytics](../economy.md) guide.
 ]=]
 
@@ -3122,9 +3124,10 @@ end
 	@function Min
 	@within Value
 	@tag Numbers
-	@return number?
-	Number fields only. The declared minimum (`Scribe.Int(0, { Min = 0 })`), or
-	`nil` if unbounded. Read-only metadata from the shared schema, so it works on
+	@return (number | string)?
+	Number and [Scribe.Big] fields only. The declared minimum
+	(`Scribe.Int(0, { Min = 0 })`), or `nil` if unbounded. A big field gives it back
+	as declared, a number or a numeric string. Read-only metadata from the shared schema, so it works on
 	both the client and the server, and even before data has loaded. Handy for
 	driving slider ranges or validation off the single source of truth.
 ]=]
@@ -3133,9 +3136,9 @@ end
 	@function Max
 	@within Value
 	@tag Numbers
-	@return number?
-	Number fields only. The declared maximum, or `nil` if unbounded. See
-	[Value.Min].
+	@return (number | string)?
+	Number and [Scribe.Big] fields only. The declared maximum, or `nil` if
+	unbounded. See [Value.Min].
 ]=]
 
 --[=[
@@ -3209,10 +3212,10 @@ end
 	@function Add
 	@within Value
 	@tag Sets
-	@param item T
+	@param value T
 	@param replicate boolean?
 	@return boolean
-	[Scribe.SetOf] fields only. Adds `item` to the set and returns `true`. If the set
+	[Scribe.SetOf] fields only. Adds `value` to the set and returns `true`. If the set
 	already holds it, nothing happens at all and you get `false` back: no write, no
 	`Changed`, no replication op. That return value is the cheap way to answer "was
 	this the first time", which is what a discovery reward needs.
@@ -3230,11 +3233,11 @@ end
 	@function Multiply
 	@within Value
 	@tag Big Numbers
-	@param factor number | string | BigValue
+	@param amount number | string | BigValue
 	@param replicate boolean?
 	@return BigValue
-	[Scribe.Big] fields only. Multiplies the field by `factor` and returns the new
-	stored value. `factor` may be a plain number, a numeric string like `"1.5e100"`,
+	[Scribe.Big] fields only. Multiplies the field by `amount` and returns the new
+	stored value. `amount` may be a plain number, a numeric string like `"1.5e100"`,
 	or another big value. Pass `replicate = false` to keep the write server-only.
 
 	It reads, multiplies and writes the whole value back on the **ordinary write
@@ -3242,7 +3245,7 @@ end
 	write replicates like any other. There is no economy-meta slot: the second
 	argument is `replicate`, so a meta table passed there is read as that and ignored.
 
-	Errors on a field that is not a `Scribe.Big`, on a `factor` that is not numeric,
+	Errors on a field that is not a `Scribe.Big`, on an `amount` that is not numeric,
 	and on an absent [Scribe.Optional] big, which has no value to multiply.
 
 	See [Big Numbers](../big-numbers.md) for the value object and
@@ -3253,10 +3256,10 @@ end
 	@function Divide
 	@within Value
 	@tag Big Numbers
-	@param divisor number | string | BigValue
+	@param amount number | string | BigValue
 	@param replicate boolean?
 	@return BigValue
-	[Scribe.Big] fields only. Divides the field by `divisor` and returns the new
+	[Scribe.Big] fields only. Divides the field by `amount` and returns the new
 	stored value. The mirror of [Value.Multiply]: the same accepted operand types,
 	the same write path, the same clamping and replication.
 
@@ -3358,7 +3361,8 @@ end
 	@param value T
 	@return boolean
 	Whether `value` is present. Matching follows [Value.Find], including its error
-	on a [Scribe.DictOf].
+	on a [Scribe.DictOf]. On a [Scribe.Flags] field it takes a member name and
+	returns whether that member is on.
 
 	This is the membership test for every list-shaped field, not just arrays:
 
@@ -4068,14 +4072,14 @@ local function bigApply(accessor: Accessor, method: string, value: any, replicat
 end
 
 METHOD_FACTORIES.Multiply = function(accessor)
-	return function(factor: any, replicate: boolean?)
-		return bigApply(accessor, "Multiply", factor, replicate, Big.mul)
+	return function(amount: any, replicate: boolean?)
+		return bigApply(accessor, "Multiply", amount, replicate, Big.mul)
 	end
 end
 
 METHOD_FACTORIES.Divide = function(accessor)
-	return function(factor: any, replicate: boolean?)
-		return bigApply(accessor, "Divide", factor, replicate, Big.div)
+	return function(amount: any, replicate: boolean?)
+		return bigApply(accessor, "Divide", amount, replicate, Big.div)
 	end
 end
 
@@ -4127,7 +4131,7 @@ local function incrementImpl(accessor: Accessor, delta: any, tagsOrReplicate: an
 		return result
 	end
 	if type(delta) ~= "number" or delta ~= delta then
-		validationError(path, "Increment delta must be a number")
+		validationError(path, "Increment amount must be a number")
 	end
 	local schema = accessorSchema(accessor)
 	local current = readValue(tree, path)
@@ -4166,23 +4170,23 @@ local function incrementImpl(accessor: Accessor, delta: any, tagsOrReplicate: an
 end
 
 METHOD_FACTORIES.Increment = function(accessor)
-	return function(delta: number, tagsOrReplicate: any?)
-		return incrementImpl(accessor, delta, tagsOrReplicate, "Source")
+	return function(amount: number, tagsOrReplicate: any?)
+		return incrementImpl(accessor, amount, tagsOrReplicate, "Source")
 	end
 end
 
 METHOD_FACTORIES.Decrement = function(accessor)
-	return function(delta: number, tagsOrReplicate: any?)
+	return function(amount: number, tagsOrReplicate: any?)
 		local tree = accessorTree(accessor)
-		if tree.Params.DevMode and type(delta) == "number" and delta < 0 then
+		if tree.Params.DevMode and type(amount) == "number" and amount < 0 then
 			local warnFn = tree.Params.LogWarn
 			if warnFn then
 				warnFn(
-					`Decrement called with a negative delta at "{Util.pathString(accessorPath(accessor))}", likely a sign error`
+					`Decrement called with a negative amount at "{Util.pathString(accessorPath(accessor))}", likely a sign error`
 				)
 			end
 		end
-		return incrementImpl(accessor, delta, tagsOrReplicate, "Sink")
+		return incrementImpl(accessor, amount, tagsOrReplicate, "Sink")
 	end
 end
 

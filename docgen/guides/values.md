@@ -141,7 +141,10 @@ The freeze is shallow. Nested containers reached through it are still the live t
 `Min` and `Max` are read-only schema metadata, so they work on the client and before data loads. Drive a slider or a progress bar off them and the bound lives in exactly one place:
 
 ```lua
-levelBar.Size = UDim2.fromScale(Data.Level.Get() / Data.Level.Max(), 1)
+local max = Data.Level.Max()
+if max then
+    levelBar.Size = UDim2.fromScale(Data.Level.Get() / max, 1)
+end
 ```
 
 The optional second argument to `Increment` and `Decrement` is an economy tag table. Pass one and Scribe emits a Roblox economy event for the write, with this field's name as the currency:

@@ -38,8 +38,6 @@ local function wf32(b: buffer, offset: number, value: number)
 	buffer.writef32(b, offset, value)
 end
 
-Datatypes.NONFINITE = NONFINITE
-
 -- Vectors -----------------------------------------------------------------------
 
 codecs.Vector3 = {
@@ -600,16 +598,16 @@ codecs.PhysicalProperties = {
 
 --------------------------------------------------------------------------------
 
---[[
+--[=[
 Returns whether Scribe has a codec for this datatype.
-]]
+]=]
 function Datatypes.IsSupported(name: string): boolean
 	return codecs[name] ~= nil
 end
 
---[[
+--[=[
 Returns the supported precision options, or nil when none exist.
-]]
+]=]
 function Datatypes.PrecisionValues(name: string): { string }?
 	local codec = codecs[name]
 	local accepted = codec and codec.Precisions
@@ -624,9 +622,9 @@ function Datatypes.PrecisionValues(name: string): { string }?
 	return out
 end
 
---[[
+--[=[
 Encodes a supported Roblox datatype into a buffer.
-]]
+]=]
 function Datatypes.Pack(name: string, value: any, precision: (string | number)?): buffer
 	local codec = codecs[name]
 	if not codec then
@@ -645,15 +643,15 @@ function Datatypes.Pack(name: string, value: any, precision: (string | number)?)
 	return codec.Pack(value, precision)
 end
 
---[[
+--[=[
 Decodes a packed buffer into its Roblox datatype.
-]]
-function Datatypes.Unpack(name: string, b: buffer): any
+]=]
+function Datatypes.Unpack(name: string, bytes: buffer): any
 	local codec = codecs[name]
 	if not codec then
 		error(`Scribe: unsupported datatype "{name}"`, 2)
 	end
-	return codec.Unpack(b)
+	return codec.Unpack(bytes)
 end
 
 return Datatypes

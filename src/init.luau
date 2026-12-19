@@ -40,10 +40,15 @@ export type OpenExchange = Exchange.OpenExchange
 export type OpenLeg = Exchange.OpenLeg
 --- One entry of the `Exchangeable` allowlist. See the Exchange guide for the rules.
 export type ExchangeableSpec = {
+	--- the container or balance a leg may move
 	Path: { string },
+	--- whole entry, an amount off a balance, or part of a stack
 	Kind: "Key" | "Qty" | "Stack",
+	--- Stack only: the field holding the count
 	Count: string?,
+	--- fields that decide whether two stack entries are the same item
 	Identity: { string }?,
+	--- fields excluded from that identity check
 	Ignore: { string }?,
 }
 export type LifecycleReason = Types.LifecycleReason
@@ -79,17 +84,17 @@ export type AddonAction = Addons.Action
 export type AddonActions = Addons.Actions
 --- Shared read methods for helpers and adapters.
 export type ReadableNode<T> = {
-	--[[
+	--[=[
 	Returns the current value.
-	]]
+	]=]
 	read Get: () -> T,
-	--[[
+	--[=[
 	Calls back immediately and on changes; returns a disconnect function.
-	]]
+	]=]
 	read Observe: (callback: (value: T) -> ()) -> () -> (),
-	--[[
+	--[=[
 	Calls back with new and previous values; returns a disconnect function.
-	]]
+	]=]
 	read Changed: (callback: (value: T, previous: T) -> ()) -> () -> (),
 }
 -- LeaderboardConfig<T>, ProductConfig<T> and PurchaseSpec<T> are defined after the
@@ -110,7 +115,8 @@ type NodeFunctionNames = {
 	KeyValue: (key: any, value: any) -> (),
 	Set: (value: any, replicate: any) -> (),
 	Update: (callback: any, replicate: any) -> (),
-	Increment: (delta: any, tagsOrReplicate: any) -> (),
+	Increment: (amount: any, tagsOrReplicate: any) -> (),
+	Scale: (amount: any, replicate: any) -> (),
 	Insert: (value: any, index: any, replicate: any) -> (),
 	RemoveIndex: (index: any, replicate: any) -> (),
 	RemoveKey: (key: any, replicate: any) -> (),
@@ -852,7 +858,7 @@ type function BuildNodes(T, Names: type?, Mode: type?, ClientT: type?)
 				local step = fn({ operand, amountOptions }, { valueType }, "Increment")
 				add("Increment", step)
 				add("Decrement", step)
-				local scale = fn({ operand, optBool }, { valueType }, "Set")
+				local scale = fn({ operand, optBool }, { valueType }, "Scale")
 				add("Multiply", scale)
 				add("Divide", scale)
 			end
@@ -930,16 +936,17 @@ type function BuildValueType(T, Names: type?, Mode: type?)
 end
 
 -- Keep the original type-function arity for existing callers.
+--- The accessor tree for template `T`: [PlayerData] without parameter names in its signatures.
 -- selene: allow(undefined_variable)
 export type function ValueType(T)
 	return BuildValueType(T, nil)
 end
 
--- Union of every static rankable leaf path in the template, dot-joined ("Coins",
--- "Stats.Wins"), for leaderboard `Stat` and purchase cost paths. Dynamic segments cannot
--- be enumerated at type level, so those paths must be cast to `any`; falls back to plain
--- `string` when the template has no such leaf. `IncludeBig` is true for leaderboards and
--- false for cost paths, which must be plain numbers.
+--- Union of every static rankable leaf path in the template, dot-joined ("Coins",
+--- "Stats.Wins"), for leaderboard `Stat` and purchase cost paths. Dynamic segments cannot
+--- be enumerated at type level, so those paths must be cast to `any`; falls back to plain
+--- `string` when the template has no such leaf. `IncludeBig` is true for leaderboards and
+--- false for cost paths, which must be plain numbers.
 -- selene: allow(undefined_variable)
 export type function StatPathsType(T: type, IncludeBig: type?): type
 	local ts = types
@@ -1126,7 +1133,7 @@ type function BuildGrantDataType(T, Names: type?)
 end
 
 -- selene: allow(undefined_variable)
-export type function GrantDataType(T)
+type function GrantDataType(T)
 	return BuildGrantDataType(T, nil)
 end
 
@@ -1135,12 +1142,12 @@ type ServerApiNames = {
 	Get: (player: any) -> (),
 	WaitForData: (player: any, timeout: any) -> (),
 	GetState: (player: any) -> (),
-	Batch: (player: any, fn: any) -> (),
-	Transaction: (player: any, fn: any) -> (),
+	Batch: (player: any, callback: any) -> (),
+	Transaction: (player: any, callback: any) -> (),
 	Flush: (player: any, options: any) -> (),
 	GetSaveInfo: (player: any) -> (),
 	GetOffline: (userId: any) -> (),
-	UpdateOffline: (userId: any, fn: any, options: any) -> (),
+	UpdateOffline: (userId: any, callback: any, options: any) -> (),
 	ListVersions: (userId: any, limit: any) -> (),
 	GetVersion: (userId: any, versionId: any) -> (),
 	RestoreVersion: (userId: any, versionId: any, options: any) -> (),
@@ -1175,7 +1182,7 @@ type ServerApiNames = {
 
 type ClientApiNames = {
 	WaitForData: (timeout: any) -> (),
-	Batch: (fn: any) -> (),
+	Batch: (callback: any) -> (),
 	Request: (name: any, ...any) -> (),
 	RequestOnce: (name: any, key: any, ...any) -> (),
 	GetLeaderboard: (name: any, limit: any) -> (),
@@ -1351,6 +1358,8 @@ type function BuildClientDataType(T, S, Names: type?)
 	return BuildClientApi(T, S, Names, nil)
 end
 
+--- The client half for template `T`: [ClientData] without parameter names or a typed
+--- server store.
 -- selene: allow(undefined_variable)
 export type function ClientDataType(T)
 	return BuildClientDataType(T, types.any, nil)
@@ -1573,8 +1582,13 @@ type function BuildServerApi(T, P, S, Names: type?, Indexed: type?)
 	costProps[ts.singleton("Path")] = StatPathsType(T, ts.singleton(true))
 	-- Validate path/amount pairs at runtime to avoid a costly per-path type union.
 	costProps[ts.singleton("Amount")] = ts.unionof(ts.number, ts.string, bigScore)
+	-- Read-only too, so a spec annotated as PurchaseSpec<T> fits: its Amount names BigValue.
+	local cost = ts.newtable(nil, nil, nil)
+	for key, ty in costProps do
+		cost:setreadproperty(key, ty)
+	end
 	local purchaseProps: { [type]: type } = {}
-	purchaseProps[ts.singleton("Cost")] = ts.newtable(costProps, nil, nil)
+	purchaseProps[ts.singleton("Cost")] = cost
 	purchaseProps[ts.singleton("Category")] = optional(ts.string)
 	purchaseProps[ts.singleton("ItemId")] = ts.string
 	purchaseProps[ts.singleton("Grant")] = optional(fn({ node, P }, {}))
@@ -1738,6 +1752,8 @@ type function BuildServerDataType(T, P, S, Names: type?)
 	return BuildServerApi(T, P, S, Names, nil)
 end
 
+--- The server half for template `T`, indexed by player type `P`: [ServerData] without
+--- parameter names or a typed server store.
 -- selene: allow(undefined_variable)
 export type function ServerDataType(T, P)
 	return BuildServerDataType(T, P, types.any, nil)
@@ -1775,15 +1791,30 @@ export type NumberMeta = { Min: number?, Max: number? }
 -- Scribe.Number only. `Precision` opts into a narrower wire form; Min and Max alone
 -- select nothing. Kept off NumberMeta because a bounded Int already packs from its
 -- own bounds, so Precision has nothing to say there.
-export type FloatMeta = { Min: number?, Max: number?, Precision: (number | "f32")? }
+export type FloatMeta = {
+	--- lowest accepted value; a write below it clamps or rejects per BoundsPolicy
+	Min: number?,
+	--- highest accepted value
+	Max: number?,
+	--- opt in to a narrower wire form; omit to keep the full f64
+	Precision: (number | "f32")?,
+}
 -- Scribe.Big only. A bound past 1.8e308 must be written as a numeric string, because
 -- a larger literal is already math.huge and the template validator rejects it.
-export type BigMeta = { Min: (number | string)?, Max: (number | string)? }
+export type BigMeta = {
+	--- lowest accepted value
+	Min: (number | string)?,
+	--- highest accepted value
+	Max: (number | string)?,
+}
 export type StringMeta = { MaxLength: number? }
 -- Scribe.CFrame only. The same knob as FloatMeta's Precision pointing the other way,
 -- since a CFrame defaults to the lossy form. "exact" is the only value: a CFrame has no
 -- intermediate widths to name.
-export type CFrameMeta = { Precision: "exact"? }
+export type CFrameMeta = {
+	--- store and send the full-fidelity CFrame instead of the packed one
+	Precision: "exact"?,
+}
 -- Container declarator options. Not generic in the element type on purpose: an
 -- element-typed option would let Luau infer the element type from it rather than
 -- from `shape`, silently redefining the field.
@@ -1812,7 +1843,7 @@ type BigFields = {
 	--[[
 	Returns a new value raised to the given power.
 	]]
-	Pow: (self: any, n: number) -> any,
+	Pow: (self: any, exponent: number) -> any,
 	--[[
 	Returns the base-10 logarithm.
 	]]
@@ -1871,38 +1902,58 @@ export type DictOpts = { read MaxKeys: number?, read MaxKeyLength: number? }
 -- tree. The annotation is required: in the same table literal that declares the template,
 -- Luau widens the string literals before the template type is known.
 export type LeaderboardConfig<T = any> = {
+	--- dotted path to the field being ranked
 	Stat: StatPathsType<T, true>,
+	--- entries to keep (default 100)
 	Limit: number?,
+	--- multiplier applied before the score is stored as an integer
 	Scale: number?,
 	-- Scribe.Big stats only: significant figures the ranking key carries, 1 to 15
 	-- (default 12). Every extra figure costs a factor of ten of exponent range,
 	-- because the two halves share one integer under 2^53.
 	SigFigs: number?,
+	--- default false (server-only); true streams the board to clients
 	Replicate: boolean?, -- default false: server-only (Data.GetLeaderboard on the server); true streams the board to clients
+	--- approximate seconds between reads (default 60, floor 60, jittered)
 	RefreshInterval: number?, -- approximate seconds between reads of this board (default 60, floor 60, jittered)
+	--- minimum seconds between changed-score writes per player/store (default 30, minimum 1); ignored for Server scope
 	WriteInterval: number?, -- minimum seconds between changed-score writes per player/store (default 30, minimum 1); ignored for Server scope
+	--- override the OrderedDataStore name (default "LB_<board>"); a periodic board appends the period
 	StoreName: string?, -- override the OrderedDataStore name (default "LB_<board>"); a periodic board appends the period
+	--- a board that resets on the bundle's `PeriodReset` clock; nil is lifetime
 	Period: ("Daily" | "Weekly")?, -- a board that resets; nil is lifetime
+	--- with Period: rank the gain since it began (default) or the peak seen in it
 	Mode: ("Gain" | "Peak")?, -- with Period: the gain since it began (default) or the peak seen in it
+	--- "Server" ranks the players on this server only, with no store, no request cost, and a 5 second default refresh
 	Scope: ("Global" | "Server")?, -- "Server" ranks the players on this server, with no store behind it
 }
 
 export type ProductConfig<T = any> = {
+	--- the developer product id
 	Id: number,
 	Category: string?,
+	--- grants to the buyer or gift recipient inside a transaction. Must not yield.
 	Grant: ((data: BuildGrantDataType<T, NodeFunctionNames>, player: Player) -> ())?,
+	--- name of a perk to set instead of, or as well as, running Grant
 	Grants: string?,
+	--- a paid random item, refused on every purchase path for a player whose policy restricts them
 	PaidRandom: boolean?,
 }
 
 export type PurchaseSpec<T = any> = {
 	-- Strings and BigValue amounts require a Big currency.
 	Cost: { Path: StatPathsType<T, true>, Amount: number | string | BigValue },
+	--- a grouping label of your choosing, for filtering later
 	Category: string?,
+	--- what is being bought; recorded on the log entry
 	ItemId: string,
+	--- runs inside the same transaction as the debit
 	Grant: ((data: BuildGrantDataType<T, NodeFunctionNames>, player: Player) -> ())?,
+	--- extra fields stored with the log entry
 	Meta: { [string]: any }?,
+	--- max 64 bytes; two calls carrying the same key apply once
 	IdempotencyKey: string?,
+	--- applies paid-random policy checks
 	PaidRandom: boolean?,
 }
 
@@ -1957,8 +2008,9 @@ export type MigrationContext = {
 }
 
 export type ScribeOptions<T, S = any> = {
+	--- your data shape, built from plain values and declarators
 	Template: T,
-	-- One unsaved tree per server, replicated to everyone.
+	--- One unsaved tree per server, replicated to everyone.
 	ServerStore: S?,
 	Transport: (Types.ScribeTransport | "Default")?,
 
@@ -1970,12 +2022,13 @@ export type ScribeOptions<T, S = any> = {
 	DevMode: boolean?, -- advanced/test seam: overrides the RunService:IsStudio() default
 	IsRunning: boolean?, -- advanced/test seam: overrides the RunService:IsRunning() default (false builds the edit-mode client half)
 	MigrationShadow: boolean?, -- audit aid: re-runs migrations against raw pre-Reconcile data and warns on divergence (re-executes your migration bodies)
-	-- Adopt data from another library, once, before Scribe has ever saved for this player.
-	-- The third argument paces reads on the DataStore budget.
+	--- Adopt data from another library, once, before Scribe has ever saved for this player.
+	--- The third argument paces reads on the DataStore budget.
 	ImportLegacyData: ((player: Player, userId: number, migration: MigrationContext) -> { [string]: any }?)?,
 	MigrationConcurrency: number?, -- imports allowed to run at once; defaults to 2
-	-- The fourth argument is the same MigrationContext: ImportLegacyData only fires for a
-	-- player who has never saved, so a game already on Scribe finishes moving here.
+	--- Runs once per player after their profile loads and before they are Ready, with the raw data.
+	--- The fourth argument is the same MigrationContext: ImportLegacyData only fires for a
+	--- player who has never saved, so a game already on Scribe finishes moving here.
 	OnPlayerInit: ((
 		player: Player,
 		rawData: { [string]: any },
@@ -1985,7 +2038,9 @@ export type ScribeOptions<T, S = any> = {
 	OnPlayerLeaving: ((player: Player, data: any, reason: LifecycleReason) -> ())?,
 
 	-- persistence
+	--- the DataStore name, which has no default
 	ProfileStoreIndex: string, -- REQUIRED: the DataStore name (each game must name its own store)
+	--- per-player key prefix such as "PLAYER_"; "" means bare user-id keys
 	ProfileKeyPrefix: string, -- REQUIRED: prefix for per-player keys (e.g. "PLAYER_"); "" means bare user-id keys
 	SaveInterval: number?, -- seconds between autosaves per profile (default 300, floor 15)
 	ProfileStore: any?, -- explicit ProfileStore module (module table or ModuleScript)
@@ -1993,6 +2048,7 @@ export type ScribeOptions<T, S = any> = {
 	TargetUserId: number?, -- load this user's profile instead of the joining player's
 	-- Legacy persistence flags, superseded by Mode. Still honoured when Mode is
 	-- absent; ignored (with a startup warning) when it is present.
+	--- legacy: `Mode = "Mock"` replaces it
 	UseMock: boolean?,
 	ViewedUserId: number?,
 	OverriddenUserId: number?,
@@ -2006,6 +2062,7 @@ export type ScribeOptions<T, S = any> = {
 	LoadFailureMessage: string?,
 	-- Per-cause overrides for the kick text. Each falls back to LoadFailureMessage when
 	-- that is set, and to its own wording otherwise, so naming one never flattens the rest.
+	--- kick text when `ImportLegacyData` threw, so the load failed closed
 	LegacyImportFailureMessage: string?,
 	MigrationFailureMessage: string?,
 	VersionAheadMessage: string?,
@@ -2014,6 +2071,7 @@ export type ScribeOptions<T, S = any> = {
 	ErasingMessage: string?,
 	SessionEndMessage: string?,
 	-- Per-cause overrides for the session-end kick, falling back to SessionEndMessage.
+	--- session-end kick text when another server took the profile
 	SessionStolenMessage: string?,
 	SessionInterruptedMessage: string?,
 
@@ -2100,9 +2158,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 	@within Scribe
 	@interface ScribeOptions
 	@tag Setup
-	.Template T -- your data shape, built from plain values and declarators
-	.ProfileStoreIndex string -- the DataStore name, which has no default
-	.ProfileKeyPrefix string -- per-player key prefix such as "PLAYER_"; "" means bare user-id keys
 	The table you hand `Scribe(options)`. Only the three fields above are
 	required, and every other option has a working default, so the smallest real
 	configuration is three lines long.
@@ -2204,9 +2259,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface FloatMeta
-	.Min number? -- lowest accepted value; a write below it clamps or rejects per BoundsPolicy
-	.Max number? -- highest accepted value
-	.Precision (number | "f32")? -- opt in to a narrower wire form; omit to keep the full f64
 	@tag Declarator options
 	The options table for [Scribe.Number]. `Precision` is the only thing that
 	narrows the field on the wire, and declaring Min and Max alone does not imply
@@ -2217,8 +2269,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface BigMeta
-	.Min (number | string)? -- lowest accepted value
-	.Max (number | string)? -- highest accepted value
 	@tag Declarator options
 	The options table for [Scribe.Big]. A bound past 1.8e308 has to be written as
 	a numeric string, because a larger Lua literal is already `math.huge` and the
@@ -2228,7 +2278,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface CFrameMeta
-	.Precision "exact"? -- store and send the full-fidelity CFrame instead of the packed one
 	@tag Declarator options
 	The options table for [Scribe.CFrame]. A CFrame packs lossily by default,
 	which is what you want for a saved checkpoint or camera. `"exact"` is the only
@@ -2273,12 +2322,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface PurchaseSpec
 	.Cost { Path: string, Amount: number | string | BigValue } -- the numeric field to debit, and by how much
-	.ItemId string -- what is being bought; recorded on the log entry
-	.Category string? -- a grouping label of your choosing, for filtering later
-	.Grant ((data, player) -> ())? -- runs inside the same transaction as the debit
-	.Meta { [string]: any }? -- extra fields stored with the log entry
-	.IdempotencyKey string? -- max 64 bytes; two calls carrying the same key apply once
-	.PaidRandom boolean? -- applies paid-random policy checks
+	.Meta { [string]: any }?
 	@tag Monetization
 	The table you hand [Server.Purchase] for a soft-currency purchase. The debit
 	and the Grant either both happen or neither does, so a Grant that throws
@@ -2293,11 +2337,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface PurchaseFilter
-	.Kind ("Robux" | "InGame")? -- Robux receipts, soft-currency purchases, or both when omitted
-	.Category string? -- match the Category recorded on the purchase
-	.ItemId string? -- match a single item id
-	.Since number? -- only entries at or after this Unix timestamp, in seconds
-	.Limit number? -- the most recent N matches
 	@tag Monetization
 	The optional filter you pass [Server.GetPurchases] or [Client.GetPurchases].
 	The fields combine with AND, so omitting all of them returns the whole
@@ -2306,7 +2345,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface PassTrial
-	.EndsAt number? -- expected end in Unix seconds, nil if unknown
 	@tag Monetization
 	Returned by [Server.GetTrial] and [Client.GetTrial]. Display `EndsAt` as an
 	estimate. Scribe reports expiry after Roblox confirms it.
@@ -2315,11 +2353,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface EconomyMeta
-	.Flow ("Source" | "Sink")? -- default: Increment is a Source, Decrement is a Sink
-	.TransactionType (Enum.AnalyticsEconomyTransactionType | string)? -- default "Gameplay"
-	.ItemSku string? -- what was bought or awarded
-	.Currency string? -- override the logged currency label; defaults to the field's name
-	.Fields { [string]: any }? -- values for the custom fields you declared in Economy
+	.Fields { [string]: any }?
 	@tag Monetization
 	The tag you pass [Value.Increment] or [Value.Decrement] to have Scribe emit a
 	Roblox economy event alongside the write. Every field is optional and an
@@ -2330,9 +2364,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface LeaderboardEntry
-	.Rank number -- 1 for the top entry
-	.UserId number -- the player's user id
-	.Name string -- the username recorded when the score was written
 	.Score (number | BigScore) -- a big board hands back the big itself, not the packed key
 	@tag Leaderboards
 	One row of the array [Server.GetLeaderboard] and [Client.GetLeaderboard]
@@ -2343,10 +2374,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface ExchangeLeg
-	.Path { string } -- the exchangeable path, a top-level field or container
-	.Kind ("Key" | "Qty" | "Stack") -- whole entry, an amount, or part of a stacked entry
-	.Key any? -- Key and Stack: the container key, set member or array value
-	.Amount number? -- Qty and Stack: how much to move
+	.Kind ("Key" | "Qty" | "Stack")
 	@tag Exchange
 	One item in a basket handed to [Server.Exchange.Attempt], naming what that player
 	GIVES. Every `Path` must be declared in the `Exchangeable` option, and a leg is
@@ -2356,10 +2384,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface OpenLeg
-	.Path { string } -- the path the value came from, or is going to
-	.Kind string -- "Key", "Qty" or "Stack"
-	.Key any? -- the container key, where the leg has one
-	.Amount number? -- how much, for a Qty or Stack leg
 	@tag Exchange
 	One leg of what a player has staked or is owed, as reported by
 	[Server.Exchange.Open]. Freshly built on every call and aliases nothing in Scribe's
@@ -2368,12 +2392,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface OpenExchange
-	.Id string -- the exchange id, which the operator verbs take
-	.State ("Claimed" | "Staked" | "Delivering") -- how far this exchange got
-	.Partner number? -- the counterparty's UserId
-	.Staked { OpenLeg } -- what this player handed over
-	.Owed { OpenLeg } -- what this player is owed
-	.Since number? -- Unix timestamp the exchange reached its current state
 	@tag Exchange
 	One open exchange, as reported by [Server.Exchange.Open]. Escrow takes value out of
 	the balance on purpose and resolution is not time bounded, so `Staked` and `Owed`
@@ -2383,10 +2401,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface SaveInfo
-	.Dirty boolean -- true when there are writes that have not reached the DataStore
-	.LastSaveAt number? -- Unix timestamp of the last successful save, in seconds; nil before the first
-	.LastResult ("Ok" | "Fail")? -- how the last save attempt ended
-	.Size number? -- approximate bytes written by the last successful save
 	@tag Diagnostics
 	What [Server.GetSaveInfo] and [Client.GetSaveInfo] return. `Size` is the field
 	worth watching: a profile creeping toward the DataStore limit shows up here
@@ -2396,10 +2410,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface BudgetSnapshot
-	.Available boolean -- false when the engine could not be asked at all
-	.Reason string? -- why not, when Available is false
-	.Budgets { [string]: number } -- remaining requests, keyed by DataStoreRequestType name
-	.At number -- Unix timestamp when the snapshot was taken, in seconds
 	@tag Diagnostics
 	What [Scribe.GetBudgetSnapshot] returns. It is resolved per call and never
 	cached, and a server with no DataStoreService at all, such as a simulated
@@ -2409,12 +2419,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface LogEntry
-	.At number -- Unix timestamp when the entry was recorded, in seconds
-	.Level LogLevel -- Debug through Fatal
-	.Category LogCategory -- which subsystem emitted it
-	.Code LogCode -- the stable identifier you branch on
-	.Message string -- human-readable text, not stable across versions
-	.Context { [string]: any }? -- structured detail; the keys vary by Code
+	.Context { [string]: any }?
 	@tag Diagnostics
 	One record from [Scribe.GetRecentLogs], and the single argument every sink
 	registered with [Scribe.AddLogSink] receives. Branch on `Code`, never on
@@ -2430,8 +2435,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface LogSinkOptions
-	.Level LogLevel? -- minimum severity; defaults to the configured LogLevel
-	.MaxQueued number? -- waiting entries per sink, 1 to 4096; default 128
 	@tag Diagnostics
 	Options for [Scribe.AddLogSink]. One callback runs at a time per sink.
 ]=]
@@ -2450,15 +2453,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface LeaderboardStatusInfo
-	.Status LeaderboardStatus -- Starting before a refresh succeeds or a failure is reported
-	.PendingWrites number -- latest scores waiting to be written, including rejected scores
-	.RetryingWrites number -- pending scores whose last write failed
-	.RejectedWrites number -- permanently rejected scores waiting for a new value
-	.LastReadAt number? -- Unix timestamp of the last successful refresh
-	.ReadAge number? -- seconds since the last successful refresh
-	.LastWriteAt number? -- Unix timestamp of the last successful write
-	.LastReadError string? -- current refresh failure
-	.LastWriteError string? -- latest write failure
 	@tag Leaderboards
 	Returned by [Server.GetLeaderboardStatus]. Reading it makes no requests.
 ]=]
@@ -2482,14 +2476,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface BundleDescription
-	.Format number -- 1. Increases when a key is removed or changes meaning
-	.Scribe string -- Scribe version
-	.Store { Name: string, KeyPrefix: string, Mode: "Live" | "Mock" | "NoSave" } -- the profile key is KeyPrefix followed by the user ID
-	.SchemaVersion number -- highest migration step, or 1
-	.TemplateHash number -- hash of the compiled layout, including ServerStore
-	.Reserved { string } -- library-owned roots excluded from Fields
-	.Fields { FieldDescription } -- player fields, parents first and siblings sorted by name
-	.Boards { BoardDescription } -- leaderboards sorted by name
+	.Store { Name: string, KeyPrefix: string, Mode: "Live" | "Mock" | "NoSave" }
 	@tag Tooling
 	[Server.Describe] returns this table for JSON encoding. Empty tables encode as `[]`.
 	Compare `Fields` to detect changed defaults outside container elements. With
@@ -2498,32 +2485,12 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 
 --[=[
 	@interface FieldDescription
-	.Path { string } -- keys from the player root, with "[]" for a container element
 	.Kind "leaf" | "table"
 	.Type "number" | "int" | "boolean" | "string" | "enum" | "flags" | "big" | "buffer" | "datatype" | "table"
-	.Datatype string? -- Roblox datatype name, such as "Vector3"
 	.Visibility "Replicated" | "ServerOnly" | "Shared"
-	.Persist boolean? -- saved with the profile
-	.Derived boolean? -- computed from other fields
-	.Dynamic boolean? -- a factory seeds new profiles
-	.Timed boolean? -- returns to its default on expiry
-	.Nullable boolean? -- optional field, absent on new profiles
-	.Packed boolean? -- datatype stored as a buffer, or Big as { mantissa, exponent }
-	.Min (number | string)? -- lower bound, possibly a numeric string for Big
-	.Max (number | string)? -- upper bound
-	.Precision (number | string)? -- "f32", a fixed-point step or a datatype precision name
-	.MaxLength number? -- Scribe.String's byte limit
-	.Members { string }? -- enum or flag names in declared order
-	.Container ("Array" | "Dict")? -- "Array" for ArrayOf/SetOf, "Dict" for DictOf/MapOf
-	.KeyType ("integer" | "string")? -- Scribe.MapOf's key type
 	.MaxItems number?
 	.MaxKeys number?
 	.MaxKeyLength number?
-	.Unique boolean? -- sorted, unique SetOf members
-	.Evict ("Front" | "Back")? -- end to drop when an array exceeds MaxItems
-	.Closed boolean? -- element record with fixed fields
-	.Default any -- template default when available
-	.DefaultOmitted boolean? -- factory or default omitted from JSON
 	@tag Tooling
 	[Server.Describe] includes metadata flags only when true. For records with
 	children, look up each child's default by path. Optional and derived fields
@@ -2535,17 +2502,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface BoardDescription
 	.Name string
-	.Stat { string } -- the field path the board ranks
-	.Scope "Global" | "Server" -- only Global boards have store names
 	.Period "AllTime" | "Daily" | "Weekly"
-	.Mode ("Gain" | "Peak")? -- periodic boards only
-	.Big boolean? -- ranks packed Scribe.Big scores
-	.SigFigs number? -- significant figures in a packed Big score
-	.Scale number -- plain scores are stored as floor(score * Scale + 0.5)
-	.Limit number -- number of top entries to read (1 to 100)
-	.StoreName string? -- base store name before the period suffix
-	.Store string? -- current global board store name, including any period suffix
-	.PeriodIndex number? -- current day or week under PeriodReset
 	@tag Tooling
 	[Server.Describe] reports the store name at the time of the call. A live global
 	board keys entries by user ID as a string. Mock and NoSave boards use memory.
@@ -2646,18 +2603,13 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface ProductConfig
 	@tag Monetization
-	.Id number -- the developer product id
 	.Category string? -- purchase-log category, for [Server.GetPurchases]
-	.Grant ((data, player) -> ())? -- grants to the buyer or gift recipient inside a transaction. Must not yield.
-	.Grants string? -- name of a perk to set instead of, or as well as, running Grant
-	.PaidRandom boolean? -- a paid random item, refused on every purchase path for a player whose policy restricts them
 	One entry in the `Products` table. See [Monetization](../monetization.md).
 ]=]
 
 --[=[
 	@interface PassConfig
 	@tag Monetization
-	.Id number -- the game pass id
 	.Category string? -- purchase-log category, for [Server.GetPurchases]
 	One entry in the `Passes` table. The pass name is its own ownership key, so
 	[Server.Owns] answers for it with no extra declaration.
@@ -2666,28 +2618,13 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface LeaderboardConfig
 	@tag Leaderboards
-	.Stat string -- dotted path to the field being ranked
-	.Limit number? -- entries to keep (default 100)
-	.Scale number? -- multiplier applied before the score is stored as an integer
 	.SigFigs number? -- Scribe.Big stats only: ranking-key significant figures, 1 to 15 (default 12)
-	.Replicate boolean? -- default false (server-only); true streams the board to clients
-	.RefreshInterval number? -- approximate seconds between reads (default 60, floor 60, jittered)
-	.WriteInterval number? -- minimum seconds between changed-score writes per player/store (default 30, minimum 1); ignored for Server scope
-	.StoreName string? -- override the OrderedDataStore name (default "LB_<board>"); a periodic board appends the period
-	.Period ("Daily" | "Weekly")? -- a board that resets on the bundle's `PeriodReset` clock; nil is lifetime
-	.Mode ("Gain" | "Peak")? -- with Period: rank the gain since it began (default) or the peak seen in it
-	.Scope ("Global" | "Server")? -- "Server" ranks the players on this server only, with no store, no request cost, and a 5 second default refresh
 	One entry in the `Leaderboards` table. See [Leaderboards](../leaderboards.md).
 ]=]
 
 --[=[
 	@interface ExchangeableSpec
 	@tag Exchange
-	.Path { string } -- the container or balance a leg may move
-	.Kind "Key" | "Qty" | "Stack" -- whole entry, an amount off a balance, or part of a stack
-	.Count string? -- Stack only: the field holding the count
-	.Identity { string }? -- fields that decide whether two stack entries are the same item
-	.Ignore { string }? -- fields excluded from that identity check
 	One entry in the `Exchangeable` allowlist. Nothing moves through
 	[Server.Exchange] unless a spec permits it. See [Exchange](../exchange.md).
 ]=]
@@ -2695,7 +2632,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface ScribeTransport
 	@tag Setup
-	.Name string -- shown in transport diagnostics
 	.MaxFrameBytes number? -- largest buffer this channel wants in one call; only ever lowers the budget
 	.SendToClient (self, player: Player, bytes: buffer) -> () -- server to one client
 	.SendToAllClients ((self, bytes: buffer) -> ())? -- optional broadcast fast path
@@ -2710,10 +2646,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface EconomyConfig
 	@tag Diagnostics
-	.Resolve ((player: Player) -> { [string]: any })? -- ambient values shared across every currency
-	.Prefix boolean? -- format custom-field values as "Team - Red" (default true)
-	.Currencies { [string]: EconomyCurrencyConfig }? -- per-currency overrides
-	.LogEconomyEvent EconomyLogFn? -- advanced/test seam; defaults to AnalyticsService
+	.Resolve ((player: Player) -> { [string]: any })?
 	The `Economy` option. Declares how a tagged [Value.Increment] reaches Roblox's
 	economy dashboard. See [Economy Analytics](../economy.md).
 ]=]
@@ -2721,9 +2654,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface EconomyCurrencyConfig
 	@tag Diagnostics
-	.Label string? -- logged currency name (default: the field's name)
-	.Fields { EconomyFieldSpec }? -- up to three dimensions, mapped to CustomField01/02/03 in order
-	.Resolve ((player: Player) -> { [string]: any })? -- ambient values for this currency, merged over the global Resolve
+	.Resolve ((player: Player) -> { [string]: any })?
 	One entry in [EconomyConfig]'s `Currencies` table.
 ]=]
 
@@ -2735,7 +2666,7 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 ]=]
 
 --[=[
-	@type EconomyLogFn (userId: number, flowType, currency: string, amount: number, endBalance: number, transactionType: string, itemSku: string?, fields: { [string]: any }?) -> ()
+	@type EconomyLogFn (player: Player, flowType: Enum.AnalyticsEconomyFlowType, currencyType: string, amount: number, endingBalance: number, transactionType: string, itemSku: string?, customFields: { [string]: any }?) -> ()
 	@tag Diagnostics
 	The seam [EconomyConfig] uses to reach `AnalyticsService:LogEconomyEvent`.
 	Replace it in tests; leave it alone in a live game.
@@ -2802,10 +2733,6 @@ export type Bundle<T, S = any> = BuildBundleType<T, Player, S, NodeFunctionNames
 --[=[
 	@interface Op
 	@tag Diagnostics
-	.Kind "Init" | "Set" | "Insert" | "Remove" | "Clear" -- what the change did
-	.Path { string | number } -- the field it landed on, from the root
-	.Value unknown? -- the new value, absent for Remove and Clear
-	.Index number? -- array position, for Insert and Remove
 	One replicated change, as the debug hook and the Studio plugin's change feed
 	see it. You never build one; it is the shape handed to a stream digest.
 ]=]
@@ -3039,7 +2966,7 @@ end
 	[Open Cloud task operations](../open-cloud.md). Reading a live-only member throws.
 
 	`Scribe` also exposes the field *declarators* (`Scribe.Int`, `Scribe.Vector3`,
-	â€¦) you use inside a template, the visibility wrappers (`Scribe.ServerOnly`,
+	...) you use inside a template, the visibility wrappers (`Scribe.ServerOnly`,
 	`Scribe.Shared`, `Scribe.Session`), and library-wide diagnostics.
 
 	```lua
@@ -3298,7 +3225,7 @@ end
 	@tag Field Types
 	@function Timed
 	@param default T
-	@return T
+	@return Timed<T>
 	Declares a field with an expiry. Set it with `field.SetTimed(value, seconds)`;
 	it auto-clears back to `default` when the timer lapses (firing `Changed`).
 	Great for boosters and temporary buffs.
@@ -3352,7 +3279,7 @@ end
 	@param output T
 	@param inputs { string }
 	@param compute (...any) -> ...any
-	@return T
+	@return Derived<T>
 	Declares a field Scribe computes from other declared fields instead of accepting
 	writes. It is never persisted, never migrated, recomputed whenever an input
 	changes, and replicated only when the receiver cannot compute it itself.
@@ -3415,7 +3342,7 @@ end
 	@tag Field Types
 	@function ArrayOf
 	@param shape T
-	@param opts ArrayOpts?
+	@param options ArrayOpts?
 	@return { T }
 	Declares an array whose elements have a schema, so type checking, bounds and
 	datatype packing all apply per element. `shape` may be a record or a single leaf
@@ -3427,7 +3354,7 @@ end
 	}, { MaxItems = 200, Evict = "Front" }),
 	```
 
-	`opts` takes `MaxItems` and `Evict` and nothing else. `MaxItems` refuses growth
+	`options` takes `MaxItems` and `Evict` and nothing else. `MaxItems` refuses growth
 	past the cap but leaves an already-oversized container writable, so a rolling
 	deploy is safe. `Evict` requires `MaxItems` and names the end an `Insert` at the
 	cap drops from, `"Front"` or `"Back"`.
@@ -3439,9 +3366,9 @@ end
 --[[
 Declares a typed array with optional size and eviction limits.
 ]]
-function Scribe.ArrayOf<T>(shape: T, opts: ArrayOpts?): { T }
-	if opts ~= nil then
-		for key in opts :: any do
+function Scribe.ArrayOf<T>(shape: T, options: ArrayOpts?): { T }
+	if options ~= nil then
+		for key in options :: any do
 			-- A silently dropped option (MaxKeys on an ArrayOf, say) leaves the
 			-- container uncapped while reading as protected; refuse it.
 			if key ~= "MaxItems" and key ~= "Evict" then
@@ -3451,8 +3378,8 @@ function Scribe.ArrayOf<T>(shape: T, opts: ArrayOpts?): { T }
 	end
 	return Marker.make("ArrayOf", nil, {
 		Element = shape,
-		MaxItems = if opts then opts.MaxItems else nil,
-		Evict = if opts then opts.Evict else nil,
+		MaxItems = if options then options.MaxItems else nil,
+		Evict = if options then options.Evict else nil,
 	}) :: any
 end
 
@@ -3461,7 +3388,7 @@ end
 	@tag Field Types
 	@function SetOf
 	@param element T
-	@param opts SetOpts?
+	@param options SetOpts?
 	@return SetOf<T>
 	A collection of unique entries: membership, not order. Use it where you would
 	otherwise keep a dictionary of `true` values, such as owned items.
@@ -3485,9 +3412,9 @@ end
 --[[
 Declares unique scalar members with an optional size limit.
 ]]
-function Scribe.SetOf<T>(element: T, opts: SetOpts?): SetOf<T>
-	if opts ~= nil then
-		for key in opts :: any do
+function Scribe.SetOf<T>(element: T, options: SetOpts?): SetOf<T>
+	if options ~= nil then
+		for key in options :: any do
 			if key ~= "MaxItems" then
 				error(`Scribe.SetOf: unknown option "{tostring(key)}" (SetOf takes MaxItems)`, 2)
 			end
@@ -3501,7 +3428,7 @@ function Scribe.SetOf<T>(element: T, opts: SetOpts?): SetOf<T>
 	end
 	return Marker.make("SetOf", nil, {
 		Element = element,
-		MaxItems = if opts then opts.MaxItems else nil,
+		MaxItems = if options then options.MaxItems else nil,
 		Unique = true,
 	}) :: any
 end
@@ -3511,8 +3438,8 @@ end
 	@tag Field Types
 	@function MapOf
 	@param keyType MapKeyType
-	@param value V
-	@param opts DictOpts?
+	@param shape V
+	@param options DictOpts?
 	@return MapOf<K, V>
 	A dictionary whose keys have a declared type, for keys that are user ids or
 	anything else you would otherwise `tostring` at every write and `tonumber` at
@@ -3527,7 +3454,7 @@ end
 	Integer keys come back as numbers even though a DataStore serializes every object
 	key to a string, and fractional, infinite and NaN keys are refused at the write.
 
-	`opts` takes `MaxKeys` and `MaxKeyLength` and nothing else, and `MaxKeyLength`
+	`options` takes `MaxKeys` and `MaxKeyLength` and nothing else, and `MaxKeyLength`
 	with `keyType = "integer"` is an error rather than a cap that could never fire.
 	See [Maps with typed keys](../containers.md#maps-with-typed-keys).
 ]=]
@@ -3535,25 +3462,25 @@ end
 --[[
 Declares a map with integer or string keys and a value schema.
 ]]
-function Scribe.MapOf<K, V>(keyType: K & MapKeyType, value: V, opts: DictOpts?): MapOf<K, V>
+function Scribe.MapOf<K, V>(keyType: K & MapKeyType, shape: V, options: DictOpts?): MapOf<K, V>
 	if keyType ~= "integer" and keyType ~= "string" then
 		error(`Scribe.MapOf: keyType must be "integer" or "string", got {tostring(keyType)}`, 2)
 	end
-	if opts ~= nil then
-		for key in opts :: any do
+	if options ~= nil then
+		for key in options :: any do
 			if key ~= "MaxKeys" and key ~= "MaxKeyLength" then
 				error(`Scribe.MapOf: unknown option "{tostring(key)}" (MapOf takes MaxKeys and MaxKeyLength)`, 2)
 			end
 		end
 	end
-	if keyType == "integer" and opts ~= nil and (opts :: any).MaxKeyLength ~= nil then
+	if keyType == "integer" and options ~= nil and (options :: any).MaxKeyLength ~= nil then
 		error("Scribe.MapOf: MaxKeyLength applies to string keys only", 2)
 	end
 	return Marker.make("MapOf", nil, {
-		Element = value,
+		Element = shape,
 		KeyType = keyType,
-		MaxKeys = if opts then opts.MaxKeys else nil,
-		MaxKeyLength = if opts then opts.MaxKeyLength else nil,
+		MaxKeys = if options then options.MaxKeys else nil,
+		MaxKeyLength = if options then options.MaxKeyLength else nil,
 	}) :: any
 end
 
@@ -3562,7 +3489,7 @@ end
 	@tag Field Types
 	@function DictOf
 	@param shape V
-	@param opts { MaxKeys: number?, MaxKeyLength: number? }?
+	@param options { MaxKeys: number?, MaxKeyLength: number? }?
 	@return { [string]: V }
 	Declares a string-keyed dictionary whose values have a schema, the dictionary
 	counterpart of [Scribe.ArrayOf]:
@@ -3585,9 +3512,9 @@ end
 --[[
 Declares a string-keyed dictionary with a value schema and optional limits.
 ]]
-function Scribe.DictOf<V>(shape: V, opts: DictOpts?): { [string]: V }
-	if opts ~= nil then
-		for key in opts :: any do
+function Scribe.DictOf<V>(shape: V, options: DictOpts?): { [string]: V }
+	if options ~= nil then
+		for key in options :: any do
 			if key ~= "MaxKeys" and key ~= "MaxKeyLength" then
 				error(`Scribe.DictOf: unknown option "{tostring(key)}" (DictOf takes MaxKeys and MaxKeyLength)`, 2)
 			end
@@ -3595,8 +3522,8 @@ function Scribe.DictOf<V>(shape: V, opts: DictOpts?): { [string]: V }
 	end
 	return Marker.make("DictOf", nil, {
 		Element = shape,
-		MaxKeys = if opts then opts.MaxKeys else nil,
-		MaxKeyLength = if opts then opts.MaxKeyLength else nil,
+		MaxKeys = if options then options.MaxKeys else nil,
+		MaxKeyLength = if options then options.MaxKeyLength else nil,
 	}) :: any
 end
 
@@ -3630,23 +3557,23 @@ function Scribe.Vector3(default: Vector3): Vector3
 	return datatypeMarker("Vector3", default)
 end
 
---[[
+--[=[
 Declares Vector2 data, packed for storage and replication.
-]]
+]=]
 function Scribe.Vector2(default: Vector2): Vector2
 	return datatypeMarker("Vector2", default)
 end
 
---[[
+--[=[
 Declares Vector3int16 data, packed for storage and replication.
-]]
+]=]
 function Scribe.Vector3int16(default: Vector3int16): Vector3int16
 	return datatypeMarker("Vector3int16", default)
 end
 
---[[
+--[=[
 Declares Vector2int16 data, packed for storage and replication.
-]]
+]=]
 function Scribe.Vector2int16(default: Vector2int16): Vector2int16
 	return datatypeMarker("Vector2int16", default)
 end
@@ -3690,86 +3617,86 @@ function Scribe.CFrame(default: CFrame, meta: CFrameMeta?): CFrame
 	return datatypeMarker("CFrame", default, if meta then meta.Precision else nil)
 end
 
---[[
+--[=[
 Declares Color3 data, packed for storage and replication.
-]]
+]=]
 function Scribe.Color3(default: Color3): Color3
 	return datatypeMarker("Color3", default)
 end
 
---[[
+--[=[
 Declares BrickColor data, packed for storage and replication.
-]]
+]=]
 function Scribe.BrickColor(default: BrickColor): BrickColor
 	return datatypeMarker("BrickColor", default)
 end
 
---[[
+--[=[
 Declares UDim data, packed for storage and replication.
-]]
+]=]
 function Scribe.UDim(default: UDim): UDim
 	return datatypeMarker("UDim", default)
 end
 
---[[
+--[=[
 Declares UDim2 data, packed for storage and replication.
-]]
+]=]
 function Scribe.UDim2(default: UDim2): UDim2
 	return datatypeMarker("UDim2", default)
 end
 
---[[
+--[=[
 Declares Rect data, packed for storage and replication.
-]]
+]=]
 function Scribe.Rect(default: Rect): Rect
 	return datatypeMarker("Rect", default)
 end
 
---[[
+--[=[
 Declares NumberRange data, packed for storage and replication.
-]]
+]=]
 function Scribe.NumberRange(default: NumberRange): NumberRange
 	return datatypeMarker("NumberRange", default)
 end
 
---[[
+--[=[
 Declares NumberSequence data, packed for storage and replication.
-]]
+]=]
 function Scribe.NumberSequence(default: NumberSequence): NumberSequence
 	return datatypeMarker("NumberSequence", default)
 end
 
---[[
+--[=[
 Declares ColorSequence data, packed for storage and replication.
-]]
+]=]
 function Scribe.ColorSequence(default: ColorSequence): ColorSequence
 	return datatypeMarker("ColorSequence", default)
 end
 
---[[
+--[=[
 Declares DateTime data, packed for storage and replication.
-]]
+]=]
 function Scribe.DateTime(default: DateTime): DateTime
 	return datatypeMarker("DateTime", default)
 end
 
---[[
+--[=[
 Declares EnumItem data, packed for storage and replication.
-]]
+]=]
 function Scribe.EnumItem(default: EnumItem): EnumItem
 	return datatypeMarker("EnumItem", default)
 end
 
---[[
+--[=[
 Declares Font data, packed for storage and replication.
-]]
+]=]
 function Scribe.Font(default: Font): Font
 	return datatypeMarker("Font", default)
 end
 
---[[
+--[=[
 Declares PhysicalProperties data, packed for storage and replication.
-]]
+]=]
 function Scribe.PhysicalProperties(default: PhysicalProperties): PhysicalProperties
 	return datatypeMarker("PhysicalProperties", default)
 end
@@ -3784,7 +3711,7 @@ end
 	| Call | Returns |
 	| --- | --- |
 	| `Pack(name, value, precision?)` | the packed `buffer` |
-	| `Unpack(name, b)` | the datatype |
+	| `Unpack(name, bytes)` | the datatype |
 	| `IsSupported(name)` | whether Scribe has a codec for `name` |
 	| `PrecisionValues(name)` | the `Precision` values `name` accepts, sorted, or `nil` |
 
@@ -3896,7 +3823,7 @@ end
 	ProfileStore's `AUTO_SAVE_PERIOD` is a module-wide constant that also covers any
 	direct ProfileStore use in the same game. The per-bundle `SaveInterval` option
 	still wins where it is set, and two bundles asking for different cadences logs
-	`SAVE_INTERVAL_CONFLICT`. Values clamp to 15â€“300 seconds. The ceiling leaves
+	`SAVE_INTERVAL_CONFLICT`. Values clamp to 15-300 seconds. The ceiling leaves
 	time for a failed save before another server considers the session dead at 630 seconds.
 
 	Calling this twice with different values, or after a bundle exists, is an error,
@@ -4291,7 +4218,7 @@ Scribe.OnStatusChanged = Health.OnStatusChanged
 	@tag Diagnostics
 	@prop OnIssue Signal
 	Fires for every Error/Fatal log entry: the single hook to wire up developer
-	alerting (Discord webhook, PagerDuty, â€¦) from your own game code.
+	alerting (Discord webhook, PagerDuty, ...) from your own game code.
 
 	The value is a [Signal](signal.md), where `Connect`, `Once` and `Wait` are documented.
 ]=]
@@ -4302,7 +4229,7 @@ Scribe.OnIssue = Log.OnIssue
 	@within Scribe
 	@tag Diagnostics
 	@function AddLogSink
-	@param fn (entry: LogEntry) -> ()
+	@param callback (entry: LogEntry) -> ()
 	@param options LogSinkOptions?
 	@return () -> ()
 	Registers an extra log sink. Scribe never sends logs anywhere itself. Add a
@@ -4319,8 +4246,8 @@ Scribe.OnIssue = Log.OnIssue
 --[[
 Adds a filtered, bounded log sink; returns its disconnect function.
 ]]
-function Scribe.AddLogSink(fn: (entry: LogEntry) -> (), options: LogSinkOptions?): () -> ()
-	return Log.AddSink(fn :: any, options)
+function Scribe.AddLogSink(callback: (entry: LogEntry) -> (), options: LogSinkOptions?): () -> ()
+	return Log.AddSink(callback :: any, options)
 end
 
 --[=[
@@ -4372,7 +4299,7 @@ end
 	@function GetMetrics
 	@return { [string]: number | { Count: number, Average: number, Max: number } }
 	A snapshot of internal counters (saves, loads, receipt outcomes, queue
-	depths, â€¦) for admin panels and load tests. Plain counters are numbers;
+	depths, ...) for admin panels and load tests. Plain counters are numbers;
 	timing and size distributions are `{ Count, Average, Max }` records.
 ]=]
 
@@ -4475,6 +4402,7 @@ Scribe.new = buildBundle
 -- system; the callable type is declared explicitly below instead (the new
 -- solver does not yet instantiate generic __call metamethods).
 setmetatable(Scribe :: any, {
+	--- Same as [Scribe.new]: `Scribe(options)` builds the bundle.
 	__call = function<T, S>(_self: any, options: ScribeOptions<T, S>): Bundle<T, S>
 		return buildBundle(options)
 	end,

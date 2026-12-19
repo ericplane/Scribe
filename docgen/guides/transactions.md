@@ -52,7 +52,7 @@ local function forge(player: Player): ("Saved" | "Pending" | "Refused", string?)
     if not Data.Flush(player) then
         return "Pending", "The forge applied, but saving is not confirmed yet"
     end
-    return "Saved"
+    return "Saved", nil
 end
 ```
 

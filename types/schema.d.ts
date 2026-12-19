@@ -3,19 +3,72 @@ declare const declaration: unique symbol;
 export interface Declaration<K extends string, T> {
     readonly [declaration]: readonly [K, T];
 }
+/**
+ * Wraps a field so it never leaves the server. A
+ * [`Scribe.ServerOnly`](https://scribe.ericplane.dev/api/scribe/#serveronly) field is absent from
+ * the replicated tree entirely, so no part of it reaches the wire even inside a whole-subtree read,
+ * and a client cannot ask for it. Use it for anything an exploiter must not see, such as
+ * Emberfall's anti-cheat counters. See [Replication &
+ * Visibility](https://scribe.ericplane.dev/visibility/).
+ */
 export type ServerOnly<T> = Declaration<"ServerOnly", T>;
 export type Shared<T> = Declaration<"Shared", T>;
 export type Session<T> = Declaration<"Session", T>;
+/**
+ * What [`Scribe.Timed`](https://scribe.ericplane.dev/api/scribe/#timed) returns, and the type a
+ * cooldown field carries in your template. You never build one of these yourself. Emberfall
+ * declares `LastDaily = Scribe.Timed(86400)`, arms it with
+ * [`Value.SetTimed`](https://scribe.ericplane.dev/api/value/#settimed), and asks about it with
+ * [`Server.OnCooldown`](https://scribe.ericplane.dev/api/server/#oncooldown) and
+ * [`Server.PeekCooldown`](https://scribe.ericplane.dev/api/server/#peekcooldown). See [Timers &
+ * Cooldowns](https://scribe.ericplane.dev/time/).
+ */
 export type Timed<T> = Declaration<"Timed", T>;
+/**
+ * What [`Scribe.Derived`](https://scribe.ericplane.dev/api/scribe/#derived) returns. A derived
+ * field is computed from other fields rather than stored, so it is read-only and
+ * [`Value.Set`](https://scribe.ericplane.dev/api/value/#set) on one throws. Emberfall's `Level`
+ * derives from `Xp`, recomputes whenever Xp changes, and replicates like any other field. See
+ * [Derived Fields](https://scribe.ericplane.dev/derived/).
+ */
 export type Derived<T> = Declaration<"Derived", T>;
 export type Optional<T> = Declaration<"Optional", T>;
 export type ArrayOf<T> = Declaration<"ArrayOf", T>;
 export type DictOf<T> = Declaration<"DictOf", T>;
+/**
+ * What a [`Scribe.MapOf`](https://scribe.ericplane.dev/api/scribe/#mapof) field reads back: the
+ * whole map, keyed by the type you declared. Unlike a dictionary the key set is open, so
+ * Emberfall's `Friends = Scribe.MapOf("integer", { ... })` accepts any user id. Add and remove keys
+ * with [`Value.Set`](https://scribe.ericplane.dev/api/value/#set) and
+ * [`Value.Remove`](https://scribe.ericplane.dev/api/value/#remove), and watch them with
+ * [`Value.OnKeyAdded`](https://scribe.ericplane.dev/api/value/#onkeyadded) and
+ * [`Value.OnKeyRemoved`](https://scribe.ericplane.dev/api/value/#onkeyremoved).
+ */
 export type MapOf<K extends "integer" | "string", T> = Declaration<"MapOf", readonly [K, T]>;
+/**
+ * What a [`Scribe.SetOf`](https://scribe.ericplane.dev/api/scribe/#setof) field reads back: its
+ * members, deduplicated and in sorted order, so two profiles holding the same members hold the same
+ * table. A set has no positions, so you change it with
+ * [`Value.Add`](https://scribe.ericplane.dev/api/value/#add) and
+ * [`Value.Remove`](https://scribe.ericplane.dev/api/value/#remove) rather than by index, and both
+ * return `false` when they would be a no-op. See
+ * [Containers](https://scribe.ericplane.dev/containers/).
+ */
 export type SetOf<T> = Declaration<"SetOf", T>;
+/**
+ * What a [`Scribe.Flags`](https://scribe.ericplane.dev/api/scribe/#flags) field reads back: the
+ * member names currently enabled, not the full set of declared members. Emberfall's
+ * `Settings = Scribe.Flags({ "Music", "Sfx", "Tips" })` reads back as `{ "Music", "Tips" }` for a
+ * player who turned Sfx off. Flip one member with
+ * [`Value.Enable`](https://scribe.ericplane.dev/api/value/#enable),
+ * [`Value.Disable`](https://scribe.ericplane.dev/api/value/#disable) or
+ * [`Value.Toggle`](https://scribe.ericplane.dev/api/value/#toggle), and test one with
+ * [`Value.Has`](https://scribe.ericplane.dev/api/value/#has).
+ */
 export type Flags<K extends string = string> = Declaration<"Flags", K>;
 export type EnumValue<K extends string> = Declaration<"Enum", K>;
 export type BigSchema = Declaration<"Big", BigValue>;
+/** Stops the listener or subscription that returned it. */
 export type Disconnect = (this: void) => void;
 /** Numeric strings are validated at runtime and limited to 256 bytes before whitespace removal. */
 export type BigOperand = BigValue | number | string;
@@ -162,11 +215,11 @@ interface WriteOperations<T, Missing extends boolean, Closed extends boolean> {
     /** Sets the value; shorthand for Set. */
     (this: void, value: WriteInput<T, Closed>, replicate?: boolean): ValueOf<T>;
     /** Updates the value through a callback; shorthand for Update. */
-    (this: void, update: (this: void, current: Read<T, Missing>) => WriteInput<T, Closed>, replicate?: boolean): ValueOf<T>;
+    (this: void, callback: (this: void, current: Read<T, Missing>) => WriteInput<T, Closed>, replicate?: boolean): ValueOf<T>;
     /** Validates and sets the value, returning the result. */
     readonly Set: (this: void, value: WriteInput<T, Closed>, replicate?: boolean) => ValueOf<T>;
     /** Passes the current value to the callback and validates its replacement. */
-    readonly Update: (this: void, update: (this: void, current: Read<T, Missing>) => WriteInput<T, Closed>, replicate?: boolean) => ValueOf<T>;
+    readonly Update: (this: void, callback: (this: void, current: Read<T, Missing>) => WriteInput<T, Closed>, replicate?: boolean) => ValueOf<T>;
 }
 type Unwrap<T> = T extends Declaration<"ServerOnly" | "Shared" | "Session" | "Timed" | "Derived" | "Optional", infer V> ? Unwrap<V> : Exclude<T, undefined>;
 type HasKind<T, Kind extends string> = T extends Declaration<infer K, infer V>
@@ -235,9 +288,9 @@ type ArrayMethods<T, E, ReadOnly extends boolean, Closed extends boolean, Client
     readonly OnRemove: (this: void, callback: (this: void, value: DeepReadonly<ValueOf<E>>, index: number) => void) => Disconnect;
 } & WritableOnly<T, ReadOnly, {
     /** Inserts at a 1-based position, or appends when omitted. */
-    readonly Insert: (this: void, value: WriteInput<E, Closed>, position?: number, replicate?: boolean) => void;
+    readonly Insert: (this: void, value: WriteInput<E, Closed>, index?: number, replicate?: boolean) => void;
     /** Removes and returns an entry, defaulting to the last position. */
-    readonly Remove: (this: void, position?: number, replicate?: boolean) => ValueOf<E> | undefined;
+    readonly Remove: (this: void, index?: number, replicate?: boolean) => ValueOf<E> | undefined;
     /** Removes the first match and returns its value and position, or two undefined values. */
     readonly RemoveValue: (this: void, value: InputOf<E>, replicate?: boolean) => LuaTuple<[ValueOf<E> | undefined, number | undefined]>;
     /** Removes every entry. */
@@ -273,14 +326,14 @@ type SetMethods<T, E, ReadOnly extends boolean> = {
 }>;
 type FlagsMethods<T, K extends string, ReadOnly extends boolean> = {
     /** Checks whether the flag is enabled. */
-    readonly Has: (this: void, member: K) => boolean;
+    readonly Has: (this: void, name: K) => boolean;
 } & WritableOnly<T, ReadOnly, {
     /** Enables the named flag. */
-    readonly Enable: (this: void, member: K, replicate?: boolean) => void;
+    readonly Enable: (this: void, name: K, replicate?: boolean) => void;
     /** Disables the named flag. */
-    readonly Disable: (this: void, member: K, replicate?: boolean) => void;
+    readonly Disable: (this: void, name: K, replicate?: boolean) => void;
     /** Flips the named flag and returns whether it is enabled. */
-    readonly Toggle: (this: void, member: K, replicate?: boolean) => boolean;
+    readonly Toggle: (this: void, name: K, replicate?: boolean) => boolean;
     /** Disables every flag. */
     readonly Clear: (this: void, replicate?: boolean) => void;
 }>;
@@ -323,6 +376,13 @@ type TimedMethods<T, ReadOnly extends boolean, Client extends boolean> = HasKind
 export type Accessor<T, Root extends boolean = false, Missing extends boolean = false, ReadOnly extends boolean = false, Closed extends boolean = false, Client extends boolean = false> =
     ReadOperations<T, Missing, Closed> & Mutate<T, Root, Missing, ReadOnly, Closed> & ScalarMethods<T, ReadOnly> &
     ShapeMethods<T, Unwrap<T>, Missing, ReadOnly, Closed, Client> & TimedMethods<T, ReadOnly, Client>;
+/**
+ * One player's server accessor tree: `Data[player]` or `Data.Get(player)`. Use this alias when
+ * passing player data to a function. The client uses
+ * [`ClientData`](https://scribe.ericplane.dev/api/types/#clientdata), which omits `ServerOnly`
+ * fields, `SetTimed` and `ExtendTimed`. A helper that reads one field on either side can take
+ * [`ReadableNode`](https://scribe.ericplane.dev/api/types/#readablenode).
+ */
 export type PlayerData<T> = Accessor<T, true>;
 export type ReadonlyAccessor<T, Root extends boolean = false> = Accessor<T, Root, false, true>;
 

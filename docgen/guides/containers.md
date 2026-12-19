@@ -21,6 +21,7 @@ Writing a key creates it, and the entry is a typed accessor like anything else:
 
 ```lua
 local data = Data.WaitForData(player)
+if not data then return end
 
 data.Inventory.Emberblade.Set({ Qty = 1, Rarity = "Legendary" })
 data.Inventory.Emberblade.Qty.Increment(1)   --> 2
@@ -164,8 +165,8 @@ Compared with three sibling booleans this is one write and one `Changed` instead
     | `Add` | `Scribe.SetOf` | `Add(item, replicate?) -> boolean` |
     | `Enable` | `Scribe.Flags` | `Enable(name, replicate?)` |
     | `Disable` | `Scribe.Flags` | `Disable(name, replicate?)` |
-    | `Multiply` | [`Scribe.Big`](./big-numbers) | `Multiply(factor, replicate?) -> BigValue` |
-    | `Divide` | [`Scribe.Big`](./big-numbers) | `Divide(factor, replicate?) -> BigValue` |
+    | `Multiply` | [`Scribe.Big`](./big-numbers) | `Multiply(amount, replicate?) -> BigValue` |
+    | `Divide` | [`Scribe.Big`](./big-numbers) | `Divide(amount, replicate?) -> BigValue` |
 
     Each errors with a message naming the field when called on the wrong kind, so `data.Coins.Add("x")` tells you `Coins` is not a `Scribe.SetOf` field rather than doing something surprising.
 
@@ -255,7 +256,7 @@ An optional field has no default at all. It is never seeded and never filled, an
 
 **Caps reject by default.** `MaxItems`, `MaxKeys` and `MaxKeyLength` turn unbounded growth into an error naming the field. The one opt-in is `Evict` on an `ArrayOf`.
 
-Only **growth** past a cap is refused. A whole-container `Set` that leaves the count where it already was, or lowers it, is allowed even when that count is over cap, so a container a newer-template server stored above the limit stays writable on an older one through a rolling deploy. `opts` itself is closed too: `Scribe.ArrayOf` takes `MaxItems` and `Evict` and nothing else, and an unknown key errors at declaration rather than leaving the container silently uncapped.
+Only **growth** past a cap is refused. A whole-container `Set` that leaves the count where it already was, or lowers it, is allowed even when that count is over cap, so a container a newer-template server stored above the limit stays writable on an older one through a rolling deploy. `options` itself is closed too: `Scribe.ArrayOf` takes `MaxItems` and `Evict` and nothing else, and an unknown key errors at declaration rather than leaving the container silently uncapped.
 
 **Searching compares by value.** `Has`, `Find` and `RemoveValue` match declared elements structurally, so the value `Get()` handed you finds the stored one:
 

@@ -8,6 +8,10 @@ import { dev } from 'astro';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const python = process.env.PYTHON || 'python';
+// gloss writes the pages (gloss.toml at the repository root), then
+// docgen/playground/gloss_api.py builds the playground's assets from gloss's model.
+// GLOSS names the binary when it is not on PATH.
+const gloss = process.env.GLOSS || 'gloss';
 const watchers = [];
 let stopping = false;
 let generating = false;
@@ -16,15 +20,20 @@ let timer;
 let generator;
 let astro;
 
+function run(command, args) {
+  return new Promise((resolve) => {
+    generator = spawn(command, args, { cwd: project, stdio: 'inherit' });
+    generator.once('error', (error) => { console.error(error.message); resolve(1); });
+    generator.once('exit', (code) => resolve(code ?? 1));
+  });
+}
+
 async function generate() {
   if (stopping) return 1;
   if (generating) { queued = true; return; }
   generating = true;
-  const code = await new Promise((resolve) => {
-    generator = spawn(python, ['../docgen/gen.py'], { cwd: project, stdio: 'inherit' });
-    generator.once('error', (error) => { console.error(error.message); resolve(1); });
-    generator.once('exit', (code) => resolve(code ?? 1));
-  });
+  let code = await run(gloss, ['emit', '..']);
+  if (!code && !stopping) code = await run(python, ['../docgen/playground/gloss_api.py']);
   generating = false;
   generator = undefined;
   if (queued && !stopping) { queued = false; return generate(); }
@@ -77,10 +86,10 @@ async function start() {
     watcher.on('error', fail);
     watchers.push(watcher);
   }
-  // Watch the parent directory: editors that save by replacing wally.toml would
+  // Watch the parent directory: editors that save by replacing wally.toml or gloss.toml would
   // leave a direct file watcher attached to the old inode on macOS/Linux.
   const versionWatcher = watch(new URL('../../', import.meta.url), (_event, filename) => {
-    if (!filename || filename === 'wally.toml') schedule();
+    if (!filename || filename === 'wally.toml' || filename === 'gloss.toml') schedule();
   });
   versionWatcher.on('error', fail);
   watchers.push(versionWatcher);

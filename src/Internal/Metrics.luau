@@ -72,6 +72,7 @@ function Metrics.Observe(name: string, value: number)
 	end
 end
 
+--- One metric's percentiles, as [Scribe.GetPercentiles] reports them.
 export type Percentiles = {
 	P50: number,
 	P90: number,

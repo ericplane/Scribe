@@ -5,8 +5,11 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
+--- Display names mapped to the dot paths they show, such as `{ Coins = "Coins", Wins = "Stats.Wins" }`.
 export type Stats = { [string]: string }
+--- What `Start` returns, to stop the mirroring later.
 export type Handle = { Stop: (self: Handle) -> () }
+--- The parts of `Data.Server` that `Start` reads.
 export type DataAPI = {
 	read WaitForData: (player: Player, timeout: number?) -> (any?, string?),
 	read SessionEnded: { read Connect: (self: any, callback: (player: Player, reason: string) -> ()) -> any },
@@ -19,6 +22,7 @@ export type Dependencies = {
 	Warn: ((message: string) -> ())?,
 }
 
+--- Shows Scribe fields in Roblox's player list, from the server.
 local ScribeLeaderstats = {}
 type Definition = { Name: string, Path: string, Segments: { string } }
 local active: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
@@ -36,9 +40,9 @@ local function scalarClass(value: any): string?
 	return (classes :: any)[type(value)]
 end
 
---[[
+--[=[
 Mirrors selected Scribe fields into public leaderstats on the server.
-]]
+]=]
 function ScribeLeaderstats.Start(data: DataAPI, stats: Stats, dependencies: Dependencies?): Handle
 	local deps: Dependencies = dependencies or {}
 	local isServer = deps.IsServer or function()
@@ -189,6 +193,7 @@ function ScribeLeaderstats.Start(data: DataAPI, stats: Stats, dependencies: Depe
 		end)
 	end
 
+	--- Stops mirroring and removes the leaderstats values it created; calling it again does nothing.
 	function handle:Stop()
 		if stopped then
 			return

@@ -3,7 +3,9 @@
 
 local Addons = {}
 
+--- One action an add-on offers the Studio plugin; `Writes = true` needs the plugin's write toggle.
 export type Action = { Run: (args: any) -> any, Writes: boolean? }
+--- An add-on's actions by name, as [Scribe.RegisterAddon] takes them.
 export type Actions = { [string]: Action }
 
 local registered: { [string]: { Actions: Actions, Token: {} } } = {}

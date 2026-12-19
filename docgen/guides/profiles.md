@@ -193,7 +193,7 @@ Add a numbered step to your server bundle's options. This example converts the o
 ```lua
 Migrations = {
     -- Emberfall used to store a flat Bag of item ids. Inventory is a DictOf now.
-    [2] = function(data)
+    [2] = function(data: { [string]: any })
         if data.Bag ~= nil then
             data.Inventory = {}
             for _, itemId in data.Bag do

@@ -382,7 +382,7 @@ describe("non-finite components", function()
 		if ok then
 			error(`{label}: expected a non-finite refusal, but it packed`, 2)
 		end
-		if not string.find(tostring(err), Datatypes.NONFINITE, 1, true) then
+		if not string.find(tostring(err), "Scribe:nonfinite:", 1, true) then
 			error(`{label}: expected the NONFINITE marker, got: {tostring(err)}`, 2)
 		end
 	end

@@ -201,11 +201,11 @@ Scribe removes `Locked` when the item is staked. The receiving entry uses its de
 For example, using the extended inventory above:
 
 ```lua
-local function legFor(player, itemId)
+local function legFor(player: Player, itemId: string): (Scribe.ExchangeLeg?, string?)
     local item = Data.Get(player).Inventory[itemId].Get()
     if item == nil then return nil, "you do not have that item" end
     if item.Locked then return nil, "that item is locked" end
-    return { Path = { "Inventory" }, Kind = "Key", Key = itemId }
+    return { Path = { "Inventory" }, Kind = "Key", Key = itemId }, nil
 end
 ```
 

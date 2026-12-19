@@ -2,6 +2,7 @@ import type Scribe from "@rbxts/scribe";
 
 /** Optional server-side bridge to Roblox's built-in player list. */
 declare namespace ScribeLeaderstats {
+	/** The parts of `Data.Server` that `Start` reads. */
 	interface DataAPI {
 		/** Waits for player data; returns undefined and a reason if unavailable. */
 		readonly WaitForData: (this: void, player: Player, timeout?: number) => LuaTuple<[
@@ -24,6 +25,10 @@ declare namespace ScribeLeaderstats {
 					? Path extends "" ? Key : Join<Key, Path> : never
 		}[Extract<keyof T, string>] : never;
 	type Values<Data extends DataAPI> = ReturnType<NonNullable<ReturnType<Data["WaitForData"]>[0]>["Get"]>;
+	/**
+	 * Display names mapped to the dot paths they show, such as
+	 * `{ Coins = "Coins", Wins = "Stats.Wins" }`.
+	 */
 	type Stats<Data extends DataAPI> = { readonly [displayName: string]: Paths<Values<Data>> };
 	interface Handle {
 		/** Disconnect and remove only the instances created by this handle. Safe to repeat. */

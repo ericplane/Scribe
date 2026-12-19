@@ -1,37 +1,81 @@
 import type { Accessor, PlayerData, ValueOf, InputOf, ClientSchema, SharedSchema, ReadonlyAccessor, NumericPaths, Disconnect, Datatype, BigValue, BigOperand } from "./schema";
 import type { UnknownRecord, ScribeTransport, Signal, LifecycleReason, SessionState, LoadPhase, Status, ProductState, RequestFailure, RequestFailedMarker, OperationResult, SaveInfo, SaveEvent, Anomaly, GiftReceived, VersionRecord, SchemaViolation, FlushOptions, UpdateOfflineOptions, RestoreOptions, CooldownOptions, MigrationContext, LeaderboardEntry, LeaderboardStatusInfo, BundleDescription, PassConfig, PassTrial, PurchaseFilter, PurchaseEntry, PurchaseLogOptions, ProductInfo, PolicyInfo, ReceiptInfo, EconomyConfig, ExchangeableSpec, ExchangeAPI, LogLevel, StatusThresholds, PeriodResetOptions, MockState } from "./common";
 
+/**
+ * One entry in the `Leaderboards` table. See
+ * [Leaderboards](https://scribe.ericplane.dev/leaderboards/).
+ */
 export interface LeaderboardConfig<T = unknown> {
+    /** dotted path to the field being ranked */
     Stat: NumericPaths<T, true>;
+    /** entries to keep (default 100) */
     Limit?: number;
+    /** multiplier applied before the score is stored as an integer */
     Scale?: number;
+    /** Scribe.Big stats only: ranking-key significant figures, 1 to 15 (default 12) */
     SigFigs?: number;
+    /** default false (server-only); true streams the board to clients */
     Replicate?: boolean;
+    /** approximate seconds between reads (default 60, floor 60, jittered) */
     RefreshInterval?: number;
     /** Minimum seconds between changed-score writes per player/store (default 30, minimum 1). Ignored for Server scope. */
     WriteInterval?: number;
+    /**
+     * override the OrderedDataStore name (default "LB_<board>"); a periodic board appends the
+     * period
+     */
     StoreName?: string;
+    /** a board that resets on the bundle's `PeriodReset` clock; nil is lifetime */
     Period?: "Daily" | "Weekly";
+    /** with Period: rank the gain since it began (default) or the peak seen in it */
     Mode?: "Gain" | "Peak";
+    /**
+     * "Server" ranks the players on this server only, with no store, no request cost, and a 5
+     * second default refresh
+     */
     Scope?: "Global" | "Server";
 }
+/**
+ * One entry in the `Products` table. See
+ * [Monetization](https://scribe.ericplane.dev/monetization/).
+ */
 export interface ProductConfig<T = unknown> {
+    /** the developer product id */
     Id: number;
+    /**
+     * purchase-log category, for
+     * [`Server.GetPurchases`](https://scribe.ericplane.dev/api/server/#getpurchases)
+     */
     Category?: string;
     /** Runs on the buyer's data, or the recipient's for gifts. */
     Grant?: (this: void, data: PlayerData<T>, player: Player) => void;
+    /** name of a perk to set instead of, or as well as, running Grant */
     Grants?: string;
+    /**
+     * a paid random item, refused on every purchase path for a player whose policy restricts them
+     */
     PaidRandom?: boolean;
 }
+/**
+ * The table you hand [`Server.Purchase`](https://scribe.ericplane.dev/api/server/#purchase) for a
+ * soft-currency purchase. The debit and the Grant either both happen or neither does, so a Grant
+ * that throws leaves the balance exactly where it was. A refused purchase claims nothing, which is
+ * why retrying after one still works even with a key.
+ */
 export interface PurchaseSpec<T = unknown> {
     /** Strings and BigValue amounts require a Big currency. */
     Cost: { Path: NumericPaths<T, true>; Amount: BigOperand };
+    /** a grouping label of your choosing, for filtering later */
     Category?: string;
+    /** what is being bought; recorded on the log entry */
     ItemId: string;
     /** Runs on the buyer's data. */
     Grant?: (this: void, data: PlayerData<T>, player: Player) => void;
+    /** extra fields stored with the log entry */
     Meta?: UnknownRecord;
+    /** max 64 bytes; two calls carrying the same key apply once */
     IdempotencyKey?: string;
+    /** applies paid-random policy checks */
     PaidRandom?: boolean;
 }
 
@@ -61,8 +105,36 @@ export type MockCommand<C> = keyof C extends never
 
 export type ServerStore<S> = { readonly [K in keyof S]: Accessor<S[K]> };
 export type ClientServerStore<S> = { readonly [K in keyof ClientSchema<S>]: ReadonlyAccessor<ClientSchema<S>[K]> };
-type ServerStoreMember<S> = keyof S extends never ? { readonly ServerStore?: never } : { readonly ServerStore: ServerStore<S> };
-type ClientStoreMember<S> = keyof S extends never ? { readonly ServerStore?: never } : { readonly ServerStore: ClientServerStore<S> };
+type ServerStoreMember<S> = keyof S extends never ? {
+    /**
+     * The server-owned tree, one per server rather than per player, present only when the bundle
+     * declares `ServerStore`. Each declared root is an accessor reached with no player argument, as
+     * in `Data.ServerStore.Wave.Set(3)`.
+     */
+    readonly ServerStore?: never
+} : {
+    /**
+     * The server-owned tree, one per server rather than per player, present only when the bundle
+     * declares `ServerStore`. Each declared root is an accessor reached with no player argument, as
+     * in `Data.ServerStore.Wave.Set(3)`.
+     */
+    readonly ServerStore: ServerStore<S>
+};
+type ClientStoreMember<S> = keyof S extends never ? {
+    /**
+     * The server-owned tree as this client mirrors it, present only when the bundle declares
+     * `ServerStore`. Read and observe it like any other root, with no player argument; writes
+     * belong on the server.
+     */
+    readonly ServerStore?: never
+} : {
+    /**
+     * The server-owned tree as this client mirrors it, present only when the bundle declares
+     * `ServerStore`. Read and observe it like any other root, with no player argument; writes
+     * belong on the server.
+     */
+    readonly ServerStore: ClientServerStore<S>
+};
 export type SharedData<T> = ValueOf<SharedSchema<ClientSchema<T>>>;
 
 export interface ServerAPI<T, C = {}> {
@@ -115,9 +187,9 @@ export interface ServerAPI<T, C = {}> {
     /** Reads the player's unassigned gift credits. */
     readonly GetGiftCredits: (this: void, player: Player) => { [product: string]: number };
     /** Processes a Scribe receipt with persisted deduplication. */
-    readonly HandleReceipt: (this: void, receipt: ReceiptInfo) => Enum.ProductPurchaseDecision;
+    readonly HandleReceipt: (this: void, receiptInfo: ReceiptInfo) => Enum.ProductPurchaseDecision;
     /** Processes known products and returns `undefined` for another receipt handler. */
-    readonly TryHandleReceipt: (this: void, receipt: ReceiptInfo) => Enum.ProductPurchaseDecision | undefined;
+    readonly TryHandleReceipt: (this: void, receiptInfo: ReceiptInfo) => Enum.ProductPurchaseDecision | undefined;
     /** Reads cached pass, perk, or Roblox Plus ownership without yielding. */
     readonly Owns: (this: void, player: Player, key: string) => boolean;
     /** Verifies uncached pass ownership with Roblox before returning. */
@@ -173,6 +245,11 @@ export interface ServerAPI<T, C = {}> {
     /** Stops this bundle's workers and releases its listeners. */
     readonly Stop: (this: void) => void;
 }
+/**
+ * The type of the `.Server` half of [`Bundle`](https://scribe.ericplane.dev/api/types/#bundle), for
+ * annotating a variable that holds it. Pass the server-store template as `S` to type its accessors
+ * too.
+ */
 export type ServerData<T, S = {}, C = {}> = ServerAPI<T, C> & ServerStoreMember<S>;
 
 /** Mock merges records, dictionaries and maps by key. Arrays, sets, Flags and engine datatypes replace whole values. */
@@ -239,7 +316,7 @@ export interface ClientAPI<T, C = {}> {
     /** Waits for load, then reads the enabled purchase logs. */
     readonly GetPurchases: (this: void, filter?: PurchaseFilter) => PurchaseEntry[];
     /** Seeds local mirror data in edit mode only. */
-    readonly Mock: (this: void, values?: MockValues<InputOf<ClientSchema<T>>>, state?: MockState) => void;
+    readonly Mock: (this: void, values?: MockValues<InputOf<ClientSchema<T>>>, scribeState?: MockState) => void;
     /** Registers an edit-mode command handler without a server. */
     readonly MockCommand: MockCommand<C>;
     /** Exposes the raw API; validate or assert its type before use. */
@@ -250,12 +327,37 @@ export interface ClientAPI<T, C = {}> {
 type ClientTree<T> = Accessor<ClientSchema<T>, true, false, false, false, true>;
 /** Client writes are local; server-owned roots and timer deadlines are read-only. */
 export type ClientData<T, S = {}, C = {}> = Omit<ClientTree<T>, Extract<keyof ClientTree<T>, keyof ClientAPI<T, C> | "ServerStore">> & ClientAPI<T, C> & ClientStoreMember<S>;
-export interface Bundle<T, S = {}, C = {}> { readonly Server: ServerData<T, S, C>; readonly Client: ClientData<T, S, C>; }
+/**
+ * What `Scribe(options)` returns. The same shared module is required on both sides; use `.Server`
+ * on the server and `.Client` on the client.
+ */
+export interface Bundle<T, S = {}, C = {}> {
+    /**
+     * The server-side data API: `bundle.Server`. Index it with a `Player` to get that player's
+     * typed accessor tree (`Data[player].Coins.Increment(50)`), and call its methods to drive
+     * persistence, monetization, leaderboards, and administration.
+     */
+    readonly Server: ServerData<T, S, C>;
+    /**
+     * The client-side data API: `bundle.Client`. Read the local player's data through the same
+     * accessor tree as the server (`Data.Coins.Get()`, `Data.Coins.Observe(fn)`); those methods are
+     * documented on the [`Value`](https://scribe.ericplane.dev/api/value/) class. Writes are
+     * **local-only** (optimistic UI). Server ops always win. To change data authoritatively, call a
+     * server command via [`Client.Request`](https://scribe.ericplane.dev/api/client/#request).
+     */
+    readonly Client: ClientData<T, S, C>;
+}
 
 /** Both templates share root field IDs. Broad dictionaries are validated at runtime. */
 type DisjointStoreRoots<T, S> = string extends keyof T | keyof S ? unknown : { [K in keyof T & keyof S]?: never };
+/**
+ * The table you hand `Scribe(options)`. Only the three fields above are required, and every other
+ * option has a working default, so the smallest real configuration is three lines long.
+ */
 export interface ScribeOptions<T, S = {}, C = {}> {
+    /** your data shape, built from plain values and declarators */
     Template: T;
+    /** One unsaved tree per server, replicated to everyone. */
     ServerStore?: S & DisjointStoreRoots<NoInfer<T>, NoInfer<S>>;
     Transport?: ScribeTransport | "Default";
     Migrations?: { [version: number]: (this: void, data: UnknownRecord) => void };
@@ -266,17 +368,29 @@ export interface ScribeOptions<T, S = {}, C = {}> {
     DevMode?: boolean;
     IsRunning?: boolean;
     MigrationShadow?: boolean;
+    /**
+     * Adopt data from another library, once, before Scribe has ever saved for this player. The
+     * third argument paces reads on the DataStore budget.
+     */
     ImportLegacyData?: (this: void, player: Player, userId: number, migration: MigrationContext) => UnknownRecord | undefined;
     MigrationConcurrency?: number;
+    /**
+     * Runs once per player after their profile loads and before they are Ready, with the raw data.
+     * The fourth argument is the same MigrationContext: ImportLegacyData only fires for a player
+     * who has never saved, so a game already on Scribe finishes moving here.
+     */
     OnPlayerInit?: (this: void, player: Player, rawData: UnknownRecord, isNewProfile: boolean, migration: MigrationContext) => void;
     OnPlayerLeaving?: (this: void, player: Player, data: PlayerData<T>, reason: LifecycleReason) => void;
+    /** the DataStore name, which has no default */
     ProfileStoreIndex: string;
+    /** per-player key prefix such as "PLAYER_"; "" means bare user-id keys */
     ProfileKeyPrefix: string;
     SaveInterval?: number;
     /** A supplied ProfileStore module/module script is an external integration boundary. */
     ProfileStore?: unknown;
     Mode?: "Live" | "Mock" | "NoSave";
     TargetUserId?: number;
+    /** legacy: `Mode = "Mock"` replaces it */
     UseMock?: boolean;
     ViewedUserId?: number;
     OverriddenUserId?: number;
@@ -288,6 +402,7 @@ export interface ScribeOptions<T, S = {}, C = {}> {
     VersionAheadPolicy?: "Kick" | "Allow";
     KickOnSessionEnd?: boolean;
     LoadFailureMessage?: string;
+    /** kick text when `ImportLegacyData` threw, so the load failed closed */
     LegacyImportFailureMessage?: string;
     MigrationFailureMessage?: string;
     VersionAheadMessage?: string;
@@ -295,6 +410,7 @@ export interface ScribeOptions<T, S = {}, C = {}> {
     RateLimitedMessage?: string;
     ErasingMessage?: string;
     SessionEndMessage?: string;
+    /** session-end kick text when another server took the profile */
     SessionStolenMessage?: string;
     SessionInterruptedMessage?: string;
     Leaderboards?: { [name: string]: LeaderboardConfig<T> };

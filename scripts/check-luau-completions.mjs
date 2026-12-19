@@ -101,7 +101,7 @@ const cases = {
     "array-child-changed": "(newValue: string, oldValue: string) -> ()",
     "store-changed": "(newValue: number, oldValue: number) -> ()",
     "set": "(value: number, replicate: boolean?)",
-    "increment": "(delta: number, tagsOrReplicate: (({ read Currency: string?",
+    "increment": "(amount: number, tagsOrReplicate: (({ read Currency: string?",
     "insert": "(value: string, index: number?, replicate: boolean?)",
     "server-cooldown": "(player: Player, key: string, seconds: number, options: ",
     "server-restore": "(userId: number, versionId: string, options: ",

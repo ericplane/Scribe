@@ -304,6 +304,8 @@ function Log.AddSink(fn: (entry: LogEntry) -> (), options: Types.LogSinkOptions?
 	end
 end
 
+--- Narrows [Scribe.GetRecentLogs]: entries at `Level` or above, of one `Category` or
+--- `Code`, and at most the newest `Limit`.
 export type LogFilter = {
 	Level: Types.LogLevel?,
 	Category: Types.LogCategory?,

@@ -15,6 +15,7 @@ local Transport = require(script.Transport)
 
 export type Options = Config.Options
 export type PreviewKind = Preview.Kind
+--- What `GetStats` returns: queue, delivery and destination state, without URLs.
 export type Stats = Transport.Stats & {
 	State: string,
 	Reports: number,
@@ -26,28 +27,30 @@ export type Stats = Transport.Stats & {
 	LastTickError: string?,
 	Leaderboards: { State: string, Monitored: number, Omitted: number, SnapshotAge: number?, LastError: string? },
 }
+--- What `Start` returns, to test, preview, flush or stop the reporter.
 export type Handle = {
-	--[[
+	--[=[
 	Queues a test message; returns false and a reason if refused.
-	]]
+	]=]
 	Test: (self: Handle, destination: string) -> (boolean, string?),
-	--[[
+	--[=[
 	Queues sample reports without triggering real failures or mentions.
-	]]
+	]=]
 	Preview: (self: Handle, destination: string, kind: PreviewKind?) -> (boolean, string?),
-	--[[
+	--[=[
 	Waits for queued reports to drain, up to the timeout in seconds.
-	]]
+	]=]
 	Flush: (self: Handle, timeout: number?) -> boolean,
-	--[[
+	--[=[
 	Returns delivery, queue and monitoring statistics.
-	]]
+	]=]
 	GetStats: (self: Handle) -> Stats,
-	--[[
+	--[=[
 	Stops monitoring and discards queued reports; safe to call twice.
-	]]
+	]=]
 	Stop: (self: Handle) -> (),
 }
+--- One log entry, as Scribe's log sink passes it to the add-on.
 export type LogEntry = {
 	At: number,
 	Level: string,
@@ -70,9 +73,13 @@ export type ScribeModule = {
 	RegisterAddon: ((name: string, actions: { [string]: { Run: (args: any) -> any, Writes: boolean? } }) -> () -> ())?,
 }
 
+--- Reports Scribe's health, failures and selected warnings to Discord webhooks.
 local ScribeTelemetry = {}
+--- This add-on's version.
 ScribeTelemetry.Version = "1.0.0"
+--- The icon shown beside the add-on's name on each report.
 ScribeTelemetry.LogoUrl = Config.LOGO_URL
+--- The warning codes reported when `Warnings.Include` is not set.
 ScribeTelemetry.DefaultWarningCodes = table.freeze(table.clone(Config.DEFAULT_WARNING_CODES))
 
 local PRIORITY = { Health = 3, Issues = 3, Warnings = 2, Leaderboards = 2, Performance = 2, Summaries = 1, Test = 1 }
@@ -181,9 +188,9 @@ end
 local Handle = {}
 Handle.__index = Handle
 
---[[
+--[=[
 Starts Discord webhook reporting for this Scribe module.
-]]
+]=]
 function ScribeTelemetry.Start(Scribe: ScribeModule, options: Options): Handle
 	for _, name in { "AddLogSink", "GetStatus", "GetMetrics", "GetPercentiles" } do
 		if type(Scribe) ~= "table" or type((Scribe :: any)[name]) ~= "function" then

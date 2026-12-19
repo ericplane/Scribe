@@ -75,7 +75,7 @@ client API without a player argument:
 ```lua
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Scribe = require(ReplicatedStorage.Packages.Scribe)
-local Data = require(ReplicatedStorage.GameData).Client
+local Data = require(ReplicatedStorage.Shared.GameData).Client
 
 buyButton.Activated:Connect(function()
     local prompted, reason, requestFailed = Data.PromptPurchase("CoinPack500")
@@ -93,7 +93,7 @@ to open the dialog. The client yields for the result; you do not need to registe
 command or write a RemoteEvent handler.
 
 Server scripts can still prompt a chosen player with the existing form, using
-`require(ReplicatedStorage.GameData).Server`:
+`require(ReplicatedStorage.Shared.GameData).Server`:
 
 ```lua
 Data.PromptPurchase(player, "CoinPack500")   -- a product

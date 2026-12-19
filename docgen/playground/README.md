@@ -12,19 +12,23 @@ the shipped Roblox module.
 - `docs-site/src/playground/` is the editor: CodeMirror with a Luau mode, hover tooltips,
   completions, and diagnostics. Astro bundles it with the site.
 - `theme/assets/playground/` holds the runtime assets the page fetches:
-  `worker.mjs`, `presets.json`, and the vendored `runtime/`. `gen.py` copies them
-  into `docs-site/public/assets/playground/` and then writes `runtime.luau`,
-  `metadata.json`, and `api.json` beside them.
+  `worker.mjs`, `presets.json`, and the vendored `runtime/`. `gloss emit` copies them
+  into `docs-site/public/assets/playground/`, and then `gloss_api.py` writes
+  `runtime.luau`, `metadata.json`, and `api.json` beside them.
 - `build.py` generates the runtime bundle and `bootstrap.luau` is appended to it.
+- `gloss_api.py` hands `build.py` the API entries from the gloss docs model
+  (`gloss build`).
 
 ## Build and check
 
-From the repository root, generate the docs and run:
+From the repository root, generate the docs, then run the check:
 
 ```sh
-python docgen/gen.py
+npm run generate --prefix docs-site
 node docgen/playground/check.mjs
 ```
+
+`npm run generate` runs `gloss emit`, then `python docgen/playground/gloss_api.py`.
 
 The check executes the same generated source, presets, and vendored WebAssembly
 runtime the browser uses. Every preset has assertions on its output and final
@@ -64,9 +68,10 @@ field schema as JSON; the editor uses it for field completions, the Fields panel
 and its own checks. Template and action functions are compiled separately from
 the bundle; internal tree and store objects are not exposed.
 
-`api.json` is written by `gen.py` from the same doc comments as the API pages:
+`api.json` is written by `gloss_api.py` from the same docs model as the API pages:
 the declarators, `Scribe.Short`, and every `Value` and `BigValue` member with its
-signature and first paragraph. The editor shows these as completion details.
+signature as the API pages show it (`Scribe.Int(default: number, meta: NumberMeta?): number`)
+and its first paragraph. The editor shows these as completion details.
 
 The generated metadata records the Scribe version and SHA-256 of the complete
 runtime source. This runtime compiles and executes Luau. The editor reports

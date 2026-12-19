@@ -19,6 +19,7 @@ Neither field is in the base Emberfall template on [Getting Started](./getting-s
 
 ```lua
 local data = Data.WaitForData(player)
+if not data then return end
 
 data.Essence.Set("1.5e100")          -- a numeric string, because 1.5e100 is fine but 1e400 is not
 data.Essence.Increment("2e99")       --> 1.7e100
@@ -39,10 +40,10 @@ Numeric strings are limited to **256 bytes, including whitespace**. Longer strin
 | Method | Second argument | Returns |
 | --- | --- | --- |
 | `Set(value, replicate?)` | replicate flag | the new value |
-| `Increment(delta, tags?)` | [economy tags](./economy) | the new value |
-| `Decrement(delta, tags?)` | [economy tags](./economy) | the new value |
-| `Multiply(factor, replicate?)` | replicate flag | the new value |
-| `Divide(factor, replicate?)` | replicate flag | the new value |
+| `Increment(amount, tags?)` | [economy tags](./economy) | the new value |
+| `Decrement(amount, tags?)` | [economy tags](./economy) | the new value |
+| `Multiply(amount, replicate?)` | replicate flag | the new value |
+| `Divide(amount, replicate?)` | replicate flag | the new value |
 | `Update(fn, replicate?)` | replicate flag | the new value |
 
 Watch the second argument. `Increment` and `Decrement` take economy tags, because they move currency and the [economy log](./economy) wants to know why. `Multiply` and `Divide` take the plain replicate flag every other write takes, because scaling a balance is not a source or a sink.
@@ -70,7 +71,7 @@ essence:Pow(3)        -- another big: 3.375e300
 essence:Log10()       --> 100.17609125905568
 ```
 
-`:Pow(n)` raises a big to a non-negative integer power and `:Log10()` returns its base-10 logarithm as a plain number. Both are reads, so writing the result goes back through the field like any other value:
+`:Pow(exponent)` raises a big to a non-negative integer power and `:Log10()` returns its base-10 logarithm as a plain number. Both are reads, so writing the result goes back through the field like any other value:
 
 ```lua
 data.Essence.Set(data.Essence.Get():Pow(2))                -- square the balance

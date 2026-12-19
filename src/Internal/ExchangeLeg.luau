@@ -28,9 +28,13 @@ local RESERVED = Template.RESERVED_ROOT
 local MAX_SAFE = 9007199254740992
 
 export type Leg = {
+	--- the exchangeable path, a top-level field or container
 	Path: { string | number },
+	--- whole entry, an amount, or part of a stacked entry
 	Kind: string, -- "Key", "Qty" or "Stack"
+	--- Key and Stack: the container key, set member or array value
 	Key: any?, -- Key and Stack legs: dict key, set member, or array value
+	--- Qty and Stack: how much to move
 	Amount: number?, -- Qty and Stack legs
 	Value: any?, -- filled by Escrow with the PACKED payload
 }

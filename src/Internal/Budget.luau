@@ -22,9 +22,13 @@ local REQUEST_TYPES = {
 }
 
 export type Snapshot = {
+	--- false when the engine could not be asked at all
 	Available: boolean, -- false when the engine could not be asked at all
+	--- why not, when Available is false
 	Reason: string?, -- why not, when Available is false
+	--- remaining requests, keyed by DataStoreRequestType name
 	Budgets: { [string]: number }, -- remaining requests, by DataStoreRequestType name
+	--- Unix timestamp when the snapshot was taken, in seconds
 	At: number,
 }
 

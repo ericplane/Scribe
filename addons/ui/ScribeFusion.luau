@@ -5,28 +5,32 @@
 --   local coins: Fusion.Value<number>, disconnect = useScribe(Data.Coins)
 -- Annotate the value with your Fusion version's type.
 
+--- Stops updates from the accessor.
 export type Disconnect = () -> ()
 
+--- Anything with `Get` and `Observe`, such as a Scribe accessor like `Data.Coins`.
 export type Readable<T> = {
-	--[[
+	--[=[
 	Returns the current value.
-	]]
+	]=]
 	read Get: () -> T,
-	--[[
+	--[=[
 	Runs now and on each change; returns a disconnect function.
-	]]
+	]=]
 	read Observe: (callback: (value: T) -> ()) -> Disconnect,
 }
 
+--- The part of Fusion the adapter uses.
 export type Fusion = {
 	read Value: (...any) -> any,
 }
 
+--- Returns a Fusion `Value` that follows the accessor, and a function that stops it.
 export type Adapter = <T>(accessor: Readable<T>) -> (any, Disconnect)
 
---[[
+--[=[
 Creates a Fusion adapter; pass a scope for Fusion 0.3.
-]]
+]=]
 return function(Fusion: Fusion, scope: { any }?): Adapter
 	--[[
 	Tracks an accessor and registers cleanup with the supplied scope.

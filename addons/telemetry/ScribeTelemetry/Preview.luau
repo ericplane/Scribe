@@ -5,6 +5,7 @@ local Router = require(script.Parent.Router)
 
 local Preview = {}
 
+--- What `Preview` sends: "All", a group such as "Health", or one scenario such as "Outage".
 export type Kind =
 	"All"
 	| "Health"

@@ -23,6 +23,7 @@ Now award XP and the level follows on its own:
 
 ```lua
 local data = Data.WaitForData(player)
+if not data then return end
 
 data.Xp.Increment(2500)
 print(data.Level.Get())  --> 3

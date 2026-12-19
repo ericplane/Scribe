@@ -128,8 +128,23 @@ jobs:
         run: npm ci --prefix docs-site
       - name: Build site and validate links
         run: npm run build --prefix docs-site
-      - name: Check conversion, headings, and the playground
+      - name: Check docs, API snapshots, headings and the playground
         run: npm run check --prefix docs-site
+      # npm run check runs gloss without luau-lsp; these two steps run the full check.
+      - name: Fetch the Roblox type definitions gloss.toml names
+        run: |
+          LUAU_LSP_VER="$(python3 -c 'import tomllib; print(tomllib.load(open("rokit.toml", "rb"))["tools"]["luau-lsp"].rsplit("@", 1)[1])')"
+          DEFS="$(python3 -c 'import tomllib; print(tomllib.load(open("gloss.toml", "rb"))["example"]["definitions"])')"
+          case "$DEFS" in
+            *"$LUAU_LSP_VER"*) ;;
+            *) echo "::error::gloss.toml's definitions path ($DEFS) does not name luau-lsp $LUAU_LSP_VER from rokit.toml"; exit 1 ;;
+          esac
+          mkdir -p "$(dirname "$DEFS")"
+          curl -fsSL \
+            "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/${LUAU_LSP_VER}/scripts/globalTypes.d.luau" \
+            -o "$DEFS"
+      - name: Run the full gloss check (guide examples and type probes)
+        run: gloss check --format github
       - name: Run examples extracted from the guides
         run: lune run docgen/check_examples
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

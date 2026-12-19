@@ -1,19 +1,27 @@
 --!strict
 -- Shared type definitions for Scribe.
 
+--- One key of a `Path`: a string key, or an array index.
 export type PathSegment = string | number
+--- The keys from the root to a field, such as `{ "Inventory", 1, "Count" }`.
 export type Path = { PathSegment }
 
+--- What a change did: "Init", "Set", "Insert", "Remove" or "Clear".
 export type OpKind = "Init" | "Set" | "Insert" | "Remove" | "Clear"
 
 export type Op = {
+	--- what the change did
 	Kind: OpKind,
+	--- the field it landed on, from the root
 	Path: Path,
+	--- the new value, absent for Remove and Clear
 	Value: unknown?,
+	--- array position, for Insert and Remove
 	Index: number?,
 }
 
 export type ScribeTransport = {
+	--- shown in transport diagnostics
 	Name: string,
 	-- The largest buffer this channel wants handed to it in one call. Read once at
 	-- construction, and it wins over MaxOutboundBytes only when it is smaller, so it
@@ -49,7 +57,12 @@ export type ScribeTransport = {
 }
 
 export type LogLevel = "Debug" | "Info" | "Warn" | "Error" | "Fatal"
-export type LogSinkOptions = { Level: LogLevel?, MaxQueued: number? }
+export type LogSinkOptions = {
+	--- minimum severity; defaults to the configured LogLevel
+	Level: LogLevel?,
+	--- waiting entries per sink, 1 to 4096; default 128
+	MaxQueued: number?,
+}
 export type LogCategory =
 	"Persistence"
 	| "Replication"
@@ -260,16 +273,23 @@ export type LogCode =
 	| "UNKNOWN_OPTION"
 
 export type LogEntry = {
+	--- Unix timestamp when the entry was recorded, in seconds
 	At: number,
+	--- Debug through Fatal
 	Level: LogLevel,
+	--- which subsystem emitted it
 	Category: LogCategory,
+	--- the stable identifier you branch on
 	Code: LogCode,
+	--- human-readable text, not stable across versions
 	Message: string,
+	--- structured detail; the keys vary by Code
 	Context: { [string]: any }?,
 }
 
 export type Status = "Healthy" | "Degraded" | "Outage"
 
+--- Where a player's data session is; [Server.GetState] returns it.
 export type SessionState = "Loading" | "Ready" | "SessionEnded"
 export type LoadPhase =
 	"WaitingForErase"
@@ -354,36 +374,45 @@ export type GiftReason =
 	| "cannot check account settings right now; try again in a moment"
 
 export type SaveInfo = {
+	--- Unix timestamp of the last successful save, in seconds; nil before the first
 	LastSaveAt: number?,
+	--- how the last save attempt ended
 	LastResult: ("Ok" | "Fail")?,
+	--- true when there are writes that have not reached the DataStore
 	Dirty: boolean,
+	--- approximate bytes written by the last successful save
 	Size: number?, -- approx bytes of the last successful save (nil before the first)
 }
 
+--- Who receives a root: "Replicated" its owner, "Shared" every player, "ServerOnly" no client.
 export type Visibility = "Replicated" | "ServerOnly" | "Shared"
 
 -- The read shape of a Scribe.Big, spelled out here rather than imported so Types
 -- stays dependency-free. Kept in sync with Internal.Big.
+--- A [Scribe.Big] leaderboard entry's score: a mantissa `M` and an exponent `E`.
 export type BigScore = {
 	M: number,
 	E: number,
-	--[[
+	--[=[
 	Formats the value with a compact suffix.
-	]]
+	]=]
 	Short: (self: any, decimals: number?) -> string,
-	--[[
+	--[=[
 	Converts to a Luau number; large values may overflow.
-	]]
+	]=]
 	ToNumber: (self: any) -> number,
-	--[[
+	--[=[
 	Returns the base-10 logarithm of a positive value.
-	]]
+	]=]
 	Log10: (self: any) -> number,
 }
 
 export type LeaderboardEntry = {
+	--- 1 for the top entry
 	Rank: number,
+	--- the player's user id
 	UserId: number,
+	--- the username recorded when the score was written
 	Name: string,
 	-- A big board hands back the big itself, not the packed OrderedDataStore key,
 	-- so this is not always a number.
@@ -392,69 +421,116 @@ export type LeaderboardEntry = {
 
 export type LeaderboardStatus = "Starting" | "Healthy" | "Degraded"
 export type LeaderboardStatusInfo = {
+	--- Starting before a refresh succeeds or a failure is reported
 	Status: LeaderboardStatus,
+	--- latest scores waiting to be written, including rejected scores
 	PendingWrites: number,
+	--- pending scores whose last write failed
 	RetryingWrites: number,
+	--- permanently rejected scores waiting for a new value
 	RejectedWrites: number,
+	--- Unix timestamp of the last successful refresh
 	LastReadAt: number?,
+	--- seconds since the last successful refresh
 	ReadAge: number?,
+	--- Unix timestamp of the last successful write
 	LastWriteAt: number?,
+	--- current refresh failure
 	LastReadError: string?,
+	--- latest write failure
 	LastWriteError: string?,
 }
 export type LeaderboardSnapshotEntry = LeaderboardStatusInfo & { BundleId: number, Name: string }
 
 -- Data.Describe omits false metadata flags.
 export type FieldDescription = {
+	--- keys from the player root, with "[]" for a container element
 	Path: { string },
 	Kind: "leaf" | "table",
 	Type: "number" | "int" | "boolean" | "string" | "enum" | "flags" | "big" | "buffer" | "datatype" | "table",
+	--- Roblox datatype name, such as "Vector3"
 	Datatype: string?,
 	Visibility: "Replicated" | "ServerOnly" | "Shared",
+	--- saved with the profile
 	Persist: boolean?,
+	--- computed from other fields
 	Derived: boolean?,
+	--- a factory seeds new profiles
 	Dynamic: boolean?,
+	--- returns to its default on expiry
 	Timed: boolean?,
+	--- optional field, absent on new profiles
 	Nullable: boolean?,
+	--- datatype stored as a buffer, or Big as { mantissa, exponent }
 	Packed: boolean?,
+	--- lower bound, possibly a numeric string for Big
 	Min: (number | string)?,
+	--- upper bound
 	Max: (number | string)?,
+	--- "f32", a fixed-point step or a datatype precision name
 	Precision: (number | string)?,
+	--- Scribe.String's byte limit
 	MaxLength: number?,
+	--- enum or flag names in declared order
 	Members: { string }?,
+	--- "Array" for ArrayOf/SetOf, "Dict" for DictOf/MapOf
 	Container: ("Array" | "Dict")?,
+	--- Scribe.MapOf's key type
 	KeyType: ("integer" | "string")?,
 	MaxItems: number?,
 	MaxKeys: number?,
 	MaxKeyLength: number?,
+	--- sorted, unique SetOf members
 	Unique: boolean?,
+	--- end to drop when an array exceeds MaxItems
 	Evict: ("Front" | "Back")?,
+	--- element record with fixed fields
 	Closed: boolean?,
+	--- template default when available
 	Default: any,
+	--- factory or default omitted from JSON
 	DefaultOmitted: boolean?,
 }
 export type BoardDescription = {
 	Name: string,
+	--- the field path the board ranks
 	Stat: { string },
+	--- only Global boards have store names
 	Scope: "Global" | "Server",
 	Period: "AllTime" | "Daily" | "Weekly",
+	--- periodic boards only
 	Mode: ("Gain" | "Peak")?,
+	--- ranks packed Scribe.Big scores
 	Big: boolean?,
+	--- significant figures in a packed Big score
 	SigFigs: number?,
+	--- plain scores are stored as floor(score * Scale + 0.5)
 	Scale: number,
+	--- number of top entries to read (1 to 100)
 	Limit: number,
+	--- base store name before the period suffix
 	StoreName: string?,
+	--- current global board store name, including any period suffix
 	Store: string?,
+	--- current day or week under PeriodReset
 	PeriodIndex: number?,
 }
 export type BundleDescription = {
+	--- 1. Increases when a key is removed or changes meaning
 	Format: number,
+	--- Scribe version
 	Scribe: string,
+	--- the profile key is KeyPrefix followed by the user ID
 	Store: { Name: string, KeyPrefix: string, Mode: "Live" | "Mock" | "NoSave" },
+	--- highest migration step, or 1
 	SchemaVersion: number,
+	--- hash of the compiled layout, including ServerStore
 	TemplateHash: number,
+	--- library-owned roots excluded from Fields
 	Reserved: { string },
+	--- player fields, parents first and siblings sorted by name
 	Fields: { FieldDescription },
+	--- leaderboards sorted by name
 	Boards: { BoardDescription },
 }
 
@@ -478,6 +554,7 @@ export type ProductConfig = {
 }
 
 export type PassConfig = {
+	--- the game pass id
 	Id: number,
 	Category: string?,
 }
@@ -498,15 +575,21 @@ export type PurchaseSpec = {
 }
 
 export type PurchaseFilter = {
+	--- Robux receipts, soft-currency purchases, or both when omitted
 	Kind: ("Robux" | "InGame")?,
+	--- match the Category recorded on the purchase
 	Category: string?,
+	--- match a single item id
 	ItemId: string?,
+	--- only entries at or after this Unix timestamp, in seconds
 	Since: number?,
+	--- the most recent N matches
 	Limit: number?,
 }
 
 -- Expected trial end in Unix seconds, nil if unknown.
 export type PassTrial = {
+	--- expected end in Unix seconds, nil if unknown
 	EndsAt: number?,
 }
 
@@ -515,13 +598,19 @@ export type PassTrial = {
 -- The tag passed to Increment/Decrement to auto-emit LogEconomyEvent. All
 -- fields are optional: an untagged Increment writes the value without emitting.
 export type EconomyMeta = {
+	--- default: Increment is a Source, Decrement is a Sink
 	Flow: ("Source" | "Sink")?, -- default: Increment -> Source, Decrement -> Sink
+	--- default "Gameplay"
 	TransactionType: (Enum.AnalyticsEconomyTransactionType | string)?, -- default "Gameplay"; an EnumItem's .Name is used
+	--- what was bought or awarded
 	ItemSku: string?,
+	--- override the logged currency label; defaults to the field's name
 	Currency: string?, -- override the logged currency label (default: the field's name)
+	--- values for the custom fields you declared in Economy
 	Fields: { [string]: any }?, -- per-event custom-field values, keyed by declared field name
-	-- Accepted aliases for the pre-1.1 tag shape.
+	--- the pre-1.1 name for TransactionType, still accepted
 	Source: string?, -- alias of TransactionType
+	--- the pre-1.1 name for ItemSku, still accepted
 	Item: string?, -- alias of ItemSku
 }
 
@@ -530,8 +619,11 @@ export type EconomyMeta = {
 export type EconomyFieldSpec = string | { Name: string, Prefix: boolean? }
 
 export type EconomyCurrencyConfig = {
+	--- logged currency name (default: the field's name)
 	Label: string?, -- logged currency name (default: the field's name)
+	--- up to three dimensions, mapped to CustomField01/02/03 in order
 	Fields: { EconomyFieldSpec }?, -- up to 3 dimensions -> CustomField01/02/03, in order
+	--- ambient values for this currency, merged over the global Resolve
 	Resolve: ((player: Player) -> { [string]: any })?, -- ambient values for THIS currency, merged over the global Resolve
 }
 
@@ -549,12 +641,17 @@ export type EconomyLogFn = (
 ) -> ()
 
 export type EconomyConfig = {
+	--- ambient values shared across every currency
 	Resolve: ((player: Player) -> { [string]: any })?, -- ambient values shared across every currency
+	--- format custom-field values as "Team - Red" (default true)
 	Prefix: boolean?, -- format custom-field values as "Team - Red" (default true)
+	--- per-currency overrides
 	Currencies: { [string]: EconomyCurrencyConfig }?,
+	--- advanced/test seam; defaults to AnalyticsService
 	LogEconomyEvent: EconomyLogFn?, -- advanced/test seam; defaults to AnalyticsService:LogEconomyEvent
 }
 
+--- Stops the listener or subscription that returned it.
 export type Disconnect = () -> ()
 
 -- The marker Client.Request appends to every refusal that is Scribe's rather than a

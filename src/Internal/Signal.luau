@@ -12,9 +12,9 @@ export type Connection = {
 	Disconnects this handler; repeated calls do nothing.
 	]]
 	Disconnect: (self: Connection) -> (),
-	--[[
+	--[=[
 	Whether this handler is still connected.
-	]]
+	]=]
 	Connected: boolean,
 }
 
@@ -22,19 +22,27 @@ export type Signal<T...> = {
 	--[[
 	Runs the callback on each fire and returns a connection.
 	]]
-	Connect: (self: Signal<T...>, fn: (T...) -> ()) -> Connection,
+	Connect: (self: Signal<T...>, callback: (T...) -> ()) -> Connection,
 	--[[
 	Runs the callback on the next fire, then disconnects.
 	]]
-	Once: (self: Signal<T...>, fn: (T...) -> ()) -> Connection,
-	--[[
+	Once: (self: Signal<T...>, callback: (T...) -> ()) -> Connection,
+	--[=[
 	Calls connected handlers with these arguments.
-	]]
+	]=]
 	Fire: (self: Signal<T...>, T...) -> (),
 	--[[
 	Yields until the next fire and returns its arguments.
 	]]
 	Wait: (self: Signal<T...>) -> T...,
+	--[[
+	Whether at least one handler is connected.
+	]]
+	HasListeners: (self: Signal<T...>) -> boolean,
+	--[[
+	Disconnects all handlers; the signal can still be reused.
+	]]
+	DisconnectAll: (self: Signal<T...>) -> (),
 	--[[
 	Disconnects all handlers; the signal can still be reused.
 	]]
@@ -145,9 +153,9 @@ end
 	@method Connect
 	@within Signal
 	@tag Methods
-	@param handler (...any) -> ()
+	@param callback (...any) -> ()
 	@return Connection
-	Runs `handler` on every fire, with the arguments the signal fires. Returns a
+	Runs `callback` on every fire, with the arguments the signal fires. Returns a
 	[Connection](connection.md), which is how you stop listening again.
 
 	```lua
@@ -161,11 +169,11 @@ end
 	runs it twice.
 ]=]
 -- Registers a handler and returns its disconnectable connection.
-function Signal.Connect(self: any, fn: (...any) -> ()): any
+function Signal.Connect(self: any, callback: (...any) -> ()): any
 	local connection = setmetatable({
 		Connected = true,
 		_signal = self,
-		_fn = fn,
+		_fn = callback,
 		_next = self._head,
 	}, Connection)
 	self._head = connection
@@ -196,23 +204,23 @@ end
 	@method Once
 	@within Signal
 	@tag Methods
-	@param handler (...any) -> ()
+	@param callback (...any) -> ()
 	@return Connection
-	Runs `handler` on the next fire only, then detaches it. Returns the same
+	Runs `callback` on the next fire only, then detaches it. Returns the same
 	[Connection](connection.md) that [Connect](#connect) does, so you can cancel
 	before that fire ever arrives.
 
-	The detach happens before `handler` runs, so a handler that raises, or that
+	The detach happens before `callback` runs, so a handler that raises, or that
 	somehow causes the signal to fire again, still cannot run a second time.
 ]=]
 -- Disconnects before the handler's first call.
-function Signal.Once(self: any, fn: (...any) -> ()): any
+function Signal.Once(self: any, callback: (...any) -> ()): any
 	local connection
 	connection = Signal.Connect(self, function(...)
 		if connection.Connected then
 			connection:Disconnect()
 		end
-		fn(...)
+		callback(...)
 	end)
 	return connection
 end

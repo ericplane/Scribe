@@ -9,6 +9,7 @@ declare function ScribeFusion<Scope extends unknown[], Framework extends ScribeF
 ): ScribeFusion.ScopedAdapter<ReturnType<Framework["Value"]>>;
 
 declare namespace ScribeFusion {
+	/** Returns a Fusion `Value` that follows the accessor, and a function that stops it. */
 	type Adapter =
 		/** Tracks an accessor in a Fusion value; disconnect when finished. */
 		<T>(this: void, accessor: Scribe.ReadableNode<T>) => LuaTuple<[LegacyValue<T>, () => void]>;

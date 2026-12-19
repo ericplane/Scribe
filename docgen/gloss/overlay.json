@@ -1,0 +1,9 @@
+{
+  "docgen/guides/emberfall.md:22": { "path": "ReplicatedStorage/Shared/EmberfallData" },
+  "docgen/guides/intro.md:42": { "path": "ReplicatedStorage/Shared/GameData" },
+  "docgen/guides/transports.md:12": { "path": "ReplicatedStorage/Shared/EmberfallTransport" },
+  "docgen/guides/big-numbers.md:63": { "flags": ["no-check"] },
+  "docgen/guides/big-numbers.md:87": { "expect_lines": [88, 90] },
+  "docgen/guides/testing.md:171": { "flags": ["no-check"] },
+  "docgen/guides/leaderstats.md:120": { "hidden": ["local Data = require(ReplicatedStorage.Shared.GameData).Server"] }
+}

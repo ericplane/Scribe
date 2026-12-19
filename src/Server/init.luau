@@ -101,9 +101,9 @@ local function offlineApi(ctx: any): { [string]: any }
 	function api.GetOffline(userId: number)
 		return ctx.Persistence.GetOffline(userId)
 	end
-	function api.UpdateOffline(userId: number, fn: (data: any) -> (), opts: { Validate: boolean? }?)
-		checkOptions(opts, "Data.UpdateOffline", { Validate = true })
-		return ctx.Persistence.UpdateOffline(userId, fn, opts)
+	function api.UpdateOffline(userId: number, callback: (data: any) -> (), options: { Validate: boolean? }?)
+		checkOptions(options, "Data.UpdateOffline", { Validate = true })
+		return ctx.Persistence.UpdateOffline(userId, callback, options)
 	end
 	function api.ListVersions(userId: number, limit: number?)
 		return ctx.Persistence.ListVersions(userId, limit)
@@ -111,9 +111,9 @@ local function offlineApi(ctx: any): { [string]: any }
 	function api.GetVersion(userId: number, versionId: string)
 		return ctx.Persistence.GetVersion(userId, versionId)
 	end
-	function api.RestoreVersion(userId: number, versionId: string, opts: { RollBackReserved: boolean? }?)
-		checkOptions(opts, "Data.RestoreVersion", { RollBackReserved = true })
-		return ctx.Persistence.RestoreVersion(userId, versionId, opts)
+	function api.RestoreVersion(userId: number, versionId: string, options: { RollBackReserved: boolean? }?)
+		checkOptions(options, "Data.RestoreVersion", { RollBackReserved = true })
+		return ctx.Persistence.RestoreVersion(userId, versionId, options)
 	end
 	function api.Erase(userId: number)
 		return ctx.Persistence.Erase(userId)
@@ -378,9 +378,9 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		@tag Lifecycle
 		@server
 		@param player Player
-		@param fn () -> ()
-		Runs `fn` as a batch: every write inside coalesces into a single replication
-		flush and one `Changed` pass. Use it for bulk updates.
+		@param callback () -> ()
+		Runs `callback` as a batch: every write inside coalesces into a single
+		replication flush and one `Changed` pass. Use it for bulk updates.
 
 		"One `Changed` pass" applies to **containers**. Writing four fields of one
 		table fires that table's (and the root's) `Changed` once rather than four
@@ -401,25 +401,25 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		```
 	]=]
 	-- Groups writes into one replication flush and container notification pass.
-	function Data.Batch(player: Player, fn: () -> ())
+	function Data.Batch(player: Player, callback: () -> ())
 		local entry = entryOrError(player, "Data.Batch")
-		entry.Tree:RunBatch(fn)
+		entry.Tree:RunBatch(callback)
 	end
 	--[=[
 		@within Server
 		@tag Lifecycle
 		@server
 		@param player Player
-		@param fn () -> ()
+		@param callback () -> ()
 		@return (boolean, string?)
-		Runs `fn` atomically: if it throws, **every** write inside is rolled back and
-		`(false, error)` is returned. On success returns `(true, nil)`.
+		Runs `callback` atomically: if it throws, **every** write inside is rolled back
+		and `(false, error)` is returned. On success returns `(true, nil)`.
 
-		`fn` **must not yield**. A yield is refused with `(false, error)` and rolled
-		back, because a concurrent write landing during the yield would be pulled into
-		the transaction, so do the async work before or after. Tagged
-		[Value.Increment] and [Value.Decrement] calls inside `fn` defer their economy
-		event to commit and drop it on rollback.
+		`callback` **must not yield**. A yield is refused with `(false, error)` and
+		rolled back, because a concurrent write landing during the yield would be pulled
+		into the transaction, so do the async work before or after. Tagged
+		[Value.Increment] and [Value.Decrement] calls inside `callback` defer their
+		economy event to commit and drop it on rollback.
 
 		**Atomic in memory, not on the DataStore.** A `true` return means the writes
 		landed on this player's tree together, not that they are saved: they queue for
@@ -432,9 +432,9 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		durable outbox in [Cross-Key Transactions](../transactions.md) instead.
 ]=]
 	-- Rolls back all writes if the callback throws or yields.
-	function Data.Transaction(player: Player, fn: () -> ()): (boolean, string?)
+	function Data.Transaction(player: Player, callback: () -> ()): (boolean, string?)
 		local entry = entryOrError(player, "Data.Transaction")
-		return entry.Tree:RunTransaction(fn)
+		return entry.Tree:RunTransaction(callback)
 	end
 
 	--[=[
@@ -443,7 +443,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		@server
 		@yields
 		@param player Player
-		@param opts { Force: boolean?, Timeout: number? }?
+		@param options { Force: boolean?, Timeout: number? }?
 		@return boolean
 		Saves this player's pending changes and waits for confirmation.
 
@@ -475,9 +475,10 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		grant, since a grant leaves the profile dirty by definition.
 	]=]
 	-- Waits for pending changes to save; requires a Ready profile.
-	function Data.Flush(player: Player, opts: { Force: boolean?, Timeout: number? }?)
-		checkOptions(opts, "Data.Flush", { Force = true, Timeout = true })
-		return ctx.Persistence.Flush(player, opts)
+	-- selene: allow(shadowing) -- `options` matches the name editors show for this parameter
+	function Data.Flush(player: Player, options: { Force: boolean?, Timeout: number? }?)
+		checkOptions(options, "Data.Flush", { Force = true, Timeout = true })
+		return ctx.Persistence.Flush(player, options)
 	end
 	--[=[
 		@within Server
@@ -519,7 +520,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		@server
 		@yields
 		@param userId number
-		@param fn (data: { [string]: any }) -> ()
+		@param callback (data: { [string]: any }) -> ()
 		@param options { Validate: boolean? }?
 		@return (boolean, string?, { { Path: { string | number }, Kind: string, Detail: string } }?)
 		Edits an existing offline profile and saves the result.
@@ -618,7 +619,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		@yields
 		@param userId number
 		@param versionId string
-		@param opts { RollBackReserved: boolean? }?
+		@param options { RollBackReserved: boolean? }?
 		@return (boolean, string?)
 		Restores a profile to a historical version. **Fails closed** if the user has a
 		live session anywhere, and while [service health](../diagnostics.md) reports an
@@ -844,6 +845,8 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		different item), and a parked entry holding more than one key leg, since one new key
 		cannot name several destinations without collapsing them onto each other.
 	]=]
+	--- Two-player trades on this server, and the operator verbs that resolve a stalled one.
+	--- @tag Exchange
 	Data.Exchange = {
 		-- Trades both baskets between players loaded on this server.
 		Attempt = function(playerA: Player, basketA: { any }, playerB: Player, basketB: { any })
@@ -1289,7 +1292,7 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		@param player Player
 		@param key string
 		@param seconds number
-		@param opts { IncludeOfflineTime: boolean? }?
+		@param options { IncludeOfflineTime: boolean? }?
 		@return (onCooldown: boolean, remaining: number)
 		Checks **and arms** a keyed cooldown: returns `false` and starts a new
 		`seconds` cooldown if it was off. Call it only at the grant or claim moment,
@@ -1310,15 +1313,16 @@ function Server.build(options: any, compiled: Template.Compiled): (any, any)
 		[Server.PeekCooldown] cover both without needing to know which was used.
 	]=]
 	-- Checks the cooldown and arms it only when inactive.
+	-- selene: allow(shadowing) -- `options` matches the name editors show for this parameter
 	function Data.OnCooldown(
 		player: Player,
 		key: string,
 		seconds: number,
-		opts: { IncludeOfflineTime: boolean? }?
+		options: { IncludeOfflineTime: boolean? }?
 	): (boolean, number)
 		local entry = entryOrError(player, "Data.OnCooldown")
-		checkOptions(opts, "Data.OnCooldown", { IncludeOfflineTime = true })
-		return ctx.Timed.OnCooldown(entry, key, seconds, opts)
+		checkOptions(options, "Data.OnCooldown", { IncludeOfflineTime = true })
+		return ctx.Timed.OnCooldown(entry, key, seconds, options)
 	end
 
 	--[=[

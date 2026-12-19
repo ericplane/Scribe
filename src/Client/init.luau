@@ -2014,12 +2014,12 @@ function Client.new(options: any, compiled: Template.Compiled): any
 		@within Client
 		@tag Lifecycle
 		@client
-		@param fn () -> ()
-		Runs `fn` as a batch: every local write inside coalesces into one `Changed` pass
-		per container, the same way [Server.Batch] does on the server. Client writes are
-		optimistic and never leave the client, so this changes nothing on the wire; it
-		only stops a listener firing once per write when a UI updates several fields at
-		once.
+		@param callback () -> ()
+		Runs `callback` as a batch: every local write inside coalesces into one
+		`Changed` pass per container, the same way [Server.Batch] does on the server.
+		Client writes are optimistic and never leave the client, so this changes nothing
+		on the wire; it only stops a listener firing once per write when a UI updates
+		several fields at once.
 
 		Frames the server sends are already applied as one batch each, so a
 		[Server.Batch] arrives as one fire without any call here.
@@ -2033,8 +2033,8 @@ function Client.new(options: any, compiled: Template.Compiled): any
 		```
 	]=]
 	-- Coalesces local container notifications; writes stay on this client.
-	function Data.Batch(fn: () -> ())
-		tree:RunBatch(fn)
+	function Data.Batch(callback: () -> ())
+		tree:RunBatch(callback)
 	end
 
 	--[=[

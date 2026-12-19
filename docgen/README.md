@@ -1,12 +1,14 @@
 # Scribe documentation
 
 The docs site uses [Astro Starlight](https://starlight.astro.build/).
-API pages are generated from the `--[=[ ]=]` Luau doc-comments in `../src/`; the
-guides are the hand-written Markdown in `guides/`.
+gloss writes its pages: the API pages from the Luau doc comments in `../src/`
+(`--[=[ ]=]` blocks and `---` lines), and the guides from the hand-written Markdown
+in `guides/`. Its settings are in `../gloss.toml`.
 
 ```
+gloss.toml                    # gloss's settings: pages, sidebar, example and type checks
 docgen/
-  gen.py                      # parses src/ doc-comments and converts guides/
+  gloss/                      # support files for checking the guides' code blocks
   guides/                     # hand-written guide sources (edit these)
   theme/assets/               # logo, favicon, social card, and playground runtime assets
   theme/social-card.html      # source of assets/social-card.png (see below)
@@ -26,8 +28,10 @@ docs-site/
 ## Local preview
 
 Install **Node.js 22.19 or newer** (CI uses Node 24), **Python 3.10 or newer**, and
-the project's [Rokit](https://github.com/rojo-rbx/rokit) toolchain for Lune checks.
-The Python generator uses only the standard library; no pip packages are needed.
+the project's [Rokit](https://github.com/rojo-rbx/rokit) toolchain (`rokit install`),
+which provides gloss and Lune. The development server also takes gloss's path from the
+`GLOSS` environment variable. The Python scripts use only the standard library; no pip
+packages are needed.
 
 From the **repo root**:
 
@@ -38,18 +42,18 @@ npm run dev --prefix docs-site
 
 Open the local URL printed by Astro, normally `http://localhost:4321/`.
 The development command generates
-the pages, then watches `src/` and `docgen/` for source changes. Astro also reloads
-when you edit the site's styles and components.
+the pages, then watches `src/`, `docgen/` and `gloss.toml` for source changes. Astro
+also reloads when you edit the site's styles and components.
 
-Generation validates a temporary copy before updating the preview. Invalid edits
-leave the last working pages in place, and unchanged files are not rewritten.
+gloss builds every page before it writes any, so a source file that no longer parses
+leaves the last working pages in place, and unchanged files are not rewritten.
 Check the terminal for errors if a saved edit does not appear.
 
 To choose another port, use `npm run dev --prefix docs-site -- --port 8767`.
 The development wrapper accepts only `--port`; put other site settings in
 `docs-site/astro.config.mjs`.
 
-To generate once without serving: `python docgen/gen.py`. To view a production
+To generate once without serving: `npm run generate --prefix docs-site`. To view a production
 build, run `npm run build --prefix docs-site`, then `npm run preview --prefix docs-site`.
 Search uses the index created by the production build; use preview to test it.
 
@@ -65,15 +69,41 @@ lune run docgen/check_examples
 ```
 
 The build generates the pages, renders the site, and checks internal page and
-section links in the resulting HTML. The docs check covers Markdown conversion,
+section links in the resulting HTML. The docs check runs `gloss check` without its
+luau-lsp parts, which fails on a doc comment that documents nothing, a member
+documented twice, or a link that resolves nowhere. It then tests the site checker,
 heading anchors, and the playground's real WebAssembly runtime and generated
 Scribe source. The Lune check reads the actual Getting Started, Commands, and
 Emberfall examples from Markdown, then runs them against real Scribe modules with
 fake storage and loopback networking. These checks also run in the docs
 pull-request workflow and before a docs deployment.
 
+`gloss check` from the repository root also type-checks the guides' Luau code
+blocks against the real source and compares the docs with the types luau-lsp
+computes. It needs luau-lsp from Rokit and the Roblox type definitions for that
+version (`definitions` in `gloss.toml`). The docs workflows download the definitions
+and run it after the checks above.
+
 No live Roblox services are contacted. Browser layout and a real Studio
 save-and-reload test remain separate checks.
+
+## API snapshot
+
+`api/` holds a text snapshot of each package's public API, one line per name with
+its signature and flags: `api/scribe.api`, and one for each add-on (leaderstats,
+telemetry, and the UI bridges for Vide, React and Fusion).
+`npm run check` fails while a snapshot is out of date and prints the difference,
+so a change to the public API shows up in review as a change to these files. After
+changing the API, update them from the repository root:
+
+```sh
+gloss api                  # how the API differs from the snapshots
+gloss api --write          # update them
+gloss api --since v1.2.3   # what changed since a release tag, for the changelog
+```
+
+`--since` reads the snapshots at that tag, so it works from the first release that
+includes them.
 
 ## Social card and page dates
 
@@ -91,7 +121,7 @@ section for the version in `wally.toml`, and the site check fails if that sectio
 is missing, so add the changelog entry before bumping the version.
 
 Each page's "Last updated" date is the last commit that touched its source: the
-guide file, or the Luau file an API page is generated from. `gen.py` reads it with
+guide file, or the Luau file an API page is generated from. gloss reads it with
 `git log`, so the workflows check out full history and a file that has never been
 committed shows no date.
 
@@ -100,8 +130,8 @@ committed shows no date.
 The playground is a page of the site, `docs-site/src/pages/playground.astro`,
 with its editor in `docs-site/src/playground/`. The runtime assets live under
 `theme/assets/playground/`; `playground/build.py` generates the Scribe runtime
-bundle from `src/` during the normal documentation build, and `gen.py` writes the
-API entries the editor completes from the same doc comments as the API pages.
+bundle from `src/` during the normal documentation build, and `playground/gloss_api.py`
+writes the API entries the editor completes from the same docs model as the API pages.
 Runtime dependencies are pinned, vendored, and checksum-checked. After installing
 the site's npm dependencies, the build does not download a playground runtime.
 The browser loads the execution runtime in a worker when it checks or runs code.
@@ -124,25 +154,32 @@ contents line.
 Add a short plain `--` summary below an API block when it helps explain the
 declaration. Usually one line is enough; keep important yielding or persistence
 details. Skip standalone documentation-only blocks and obvious declarations.
-The generator skips plain comments when finding the declaration.
+gloss skips plain comments when it finds the declaration.
+
+Describe a table type's fields with a `---` line above each field, which luau-lsp
+shows on hover. Keep `.field` lines in an `@interface` block for the fields that
+cannot carry one, such as the fields of a type a type function builds.
 
 RBXM, Wally, and npm release staging removes the API blocks and keeps these short comments,
 types, and directives. Edit the originals in `src/`, never the staged copies.
 The repository keeps the full documentation. Packaging needs Python 3.10+. See
 [bundle/README.md](../bundle/README.md) for building and mapping release line numbers.
 
-`gen.py` enforces this: it **fails the build** (and thus the `docs-check` CI) if any
-`Class.member` is documented by more than one block, naming both source locations.
+`gloss check` enforces this: a member documented by more than one block is a
+`duplicate-doc` error naming both source locations, so `npm run check` (and thus the
+`docs-check` CI) **fails**.
 
 ## Links
 
 Keep guide links in their existing source form, such as
-`[Visibility](./visibility#wipe-guard)` or `[ArrayOf](/api/Scribe#ArrayOf)`. The
-generator converts them into published Starlight routes at the site root. It also
-maps the source `intro.md` guide to the existing `getting-started/` URL.
+`[Visibility](./visibility#wipe-guard)` or `[ArrayOf](/api/Scribe#ArrayOf)`. gloss
+converts them into published Starlight routes at the site root, and
+`[output.starlight.pages]` in `gloss.toml` publishes the source `intro.md` guide at
+the existing `getting-started/` URL.
 
-In doc-comments, use Moonwave autolinks such as `[Scribe.ArrayOf]`. The generator
-links them to the API member's lowercase anchor (`/api/scribe/#arrayof`).
+In doc-comments, use Moonwave autolinks such as `[Scribe.ArrayOf]`. gloss links
+them to the API member's lowercase anchor (`/api/scribe/#arrayof`), and `gloss check`
+reports one that resolves nowhere (`broken-link`).
 Do not hand-write `#ArrayOf`: fragment names are case-sensitive.
 
 Existing guide URLs and explicit heading IDs remain stable through the migration.
@@ -165,17 +202,18 @@ For each guide:
 4. Put internal algorithms and uncommon alternatives after the working path.
 
 Use short paragraphs with one idea each. Introduce terms after their plain-language
-meaning. Existing `!!!` notes and `???` collapsible notes are supported by the
-generator, so guide authors do not need to write framework components. Keep
+meaning. Existing `!!!` notes and `???` collapsible notes are supported by
+gloss, so guide authors do not need to write framework components. Keep
 safety-critical behavior visible; collapsible notes are for optional detail, not
 a prerequisite for using the first example correctly. Retain precise return
 values in the API reference.
 
 For larger API calls, document prerequisites, a small example, return outcomes,
-and retry behavior. The generator adds member indexes without changing API anchors.
+and retry behavior. gloss adds member indexes without changing API anchors.
 Prefer executable examples with meaningful outcome checks over snippets that only
-show which methods exist. A docs build checks structure and links; it does not
-prove that an example's game logic is correct.
+show which methods exist. A docs build checks structure and links, and `gloss check`
+type-checks the guides' code blocks; neither proves that an example's game logic
+is correct.
 
 Before calling a tutorial beginner-friendly, ask a developer new to Scribe to
 complete it without coaching. Record where they stop, the questions they ask, and
@@ -184,7 +222,7 @@ check, separate from automated validation.
 
 ## Deployment
 
-Everything (this generator, `docs-site/`, the guides, and the library) lives on
+Everything (the docs tooling, `docs-site/`, the guides, and the library) lives on
 **`main`**. The API pages are generated from `../src/`, so the docs source has to
 sit with the code.
 

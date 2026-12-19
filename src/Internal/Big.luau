@@ -653,18 +653,18 @@ end
 	@method Pow
 	@within BigValue
 	@tag Methods
-	@param n number
+	@param exponent number
 	@return BigValue
-	Raises the value to the power `n` and returns a new big. `x:Pow(0)` is `1` for
-	every `x`, zero included.
+	Raises the value to the power `exponent` and returns a new big. `x:Pow(0)` is
+	`1` for every `x`, zero included.
 
 	```lua
 	data.Essence.Set(data.Essence.Get():Pow(2))   -- square the balance
 	```
 
-	`n` must be a non-negative integer no larger than `2^53`. Anything else errors,
-	so `Pow(2.5)`, `Pow(-3)` and `Pow(math.huge)` raise instead of returning a
-	plausible wrong answer; for a negative power, divide by the positive one. A
+	`exponent` must be a non-negative integer no larger than `2^53`. Anything else
+	errors, so `Pow(2.5)`, `Pow(-3)` and `Pow(math.huge)` raise instead of returning
+	a plausible wrong answer; for a negative power, divide by the positive one. A
 	result past the exponent ceiling saturates, exactly as `*` does.
 
 	Prefer it to a chain of `Multiply` calls whenever the result has to rank. `Pow`
@@ -672,10 +672,10 @@ end
 	difference is in the [Big Numbers](../big-numbers.md) guide.
 ]=]
 -- Returns a new power; the exponent must be a non-negative integer.
-function BIG_MT.Pow(self: Big, n: number): Big
-	local result = Big.pow(self, n)
+function BIG_MT.Pow(self: Big, exponent: number): Big
+	local result = Big.pow(self, exponent)
 	if result == nil then
-		error(`Scribe: Pow needs a non-negative integer exponent no larger than 2^53, got {tostring(n)}`, 2)
+		error(`Scribe: Pow needs a non-negative integer exponent no larger than 2^53, got {tostring(exponent)}`, 2)
 	end
 	return result
 end

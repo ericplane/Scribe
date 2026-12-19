@@ -567,6 +567,10 @@ local function bigOperators(player: Player)
 		Cost = { Path = "Wealth", Amount = data.Other.Get() },
 		ItemId = "Crown",
 	}
+	-- An annotated spec has to be accepted too, not only an inline table. Purchase's
+	-- Cost used to be writable, so Amount compared exactly, and PurchaseSpec's
+	-- `BigValue` never matched the `BigScore` there: every annotated spec was refused.
+	local boughtWithSpec: boolean = bigOpsBundle.Server.Purchase(player, bigSpec)
 
 	-- A WHOLE-SUBTREE read must show the value, not the declarator's internal label.
 	-- Scribe.Big's label lives in its metatable rather than in its fields precisely
@@ -603,7 +607,8 @@ local function bigOperators(player: Player)
 		boughtWithText,
 		boughtWithBig,
 		boughtWithNumber,
-		bigSpec
+		bigSpec,
+		boughtWithSpec
 end
 
 -- Scribe.ServerOnly wrapping a declarator gets its own template, again for the

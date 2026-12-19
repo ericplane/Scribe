@@ -1,0 +1,7 @@
+{
+  "name": "Tools",
+  "tree": {
+    "$className": "Folder",
+    "SpeedCoil": { "$className": "Tool" }
+  }
+}

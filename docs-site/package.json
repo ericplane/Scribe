@@ -7,12 +7,12 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "generate": "python ../docgen/gen.py",
+    "generate": "gloss emit .. && python ../docgen/playground/gloss_api.py",
     "dev": "node scripts/dev.mjs",
-    "prebuild": "python ../docgen/gen.py",
+    "prebuild": "gloss emit .. && python ../docgen/playground/gloss_api.py",
     "build": "astro build && python ../docgen/check_site.py",
     "preview": "astro preview --host 127.0.0.1",
-    "check": "python ../docgen/check_starlight.py && node --test ../docgen/starlight-headings.test.mjs && node ../docgen/playground/check.mjs"
+    "check": "gloss check .. --examples names --no-probe && gloss api .. --check && python ../docgen/check_site_test.py && node --test ../docgen/starlight-headings.test.mjs && node ../docgen/playground/check.mjs"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "7.3.1",

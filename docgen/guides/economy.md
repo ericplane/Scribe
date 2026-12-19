@@ -171,7 +171,7 @@ Any UI or badge logic that used to run alongside the manual analytics call moves
 
     **The reported numbers are doubles.** `LogEconomyEvent` takes plain numbers, so the amount and the ending balance are converted out of the big at that boundary. Past about 15 significant digits they round, and past `1.8e308` they saturate to infinity, which is precisely the range a big currency exists for. The event still reaches the dashboard; the figure on it is approximate. Scribe prefers that over a value that would throw inside the analytics call and be swallowed.
 
-    **`Multiply` and `Divide` cannot be tagged.** Their signature is `(factor, replicate: boolean?)`, with no meta slot, so a meta table passed there is read as the `replicate` argument and quietly ignored. You get no error and no event. Since `Multiply` is the idiomatic big operation, a multiplier you want instrumented has to be expressed as an `Increment` of the difference:
+    **`Multiply` and `Divide` cannot be tagged.** Their signature is `(amount, replicate: boolean?)`, with no meta slot, so a meta table passed there is read as the `replicate` argument and quietly ignored. You get no error and no event. Since `Multiply` is the idiomatic big operation, a multiplier you want instrumented has to be expressed as an `Increment` of the difference:
 
     ```lua
     local essence = Data[player].Essence
