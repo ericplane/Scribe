@@ -23,9 +23,9 @@ export const projects: Project[] = [
   },
   {
     name: "Signet",
+    href: "https://signet.ericplane.dev/",
     blurb: "Networking, sealed and typed",
     logo: "signet.svg",
-    soon: true,
   },
   {
     name: "Steward",
