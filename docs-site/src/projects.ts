@@ -22,6 +22,12 @@ export const projects: Project[] = [
     logo: "scribe.svg",
   },
   {
+    name: "Limner",
+    blurb: "Interfaces, painted where they change",
+    logo: "limner.svg",
+    soon: true,
+  },
+  {
     name: "Signet",
     href: "https://signet.ericplane.dev/",
     blurb: "Networking, sealed and typed",

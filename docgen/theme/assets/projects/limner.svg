@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Limner</title>
+  <defs>
+    <linearGradient id="minium" x1="46" y1="27" x2="85" y2="99" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e15336"/>
+      <stop offset=".55" stop-color="#ff7354"/>
+      <stop offset="1" stop-color="#ff9981"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#15151a"/>
+  <rect x="2" y="2" width="124" height="124" rx="22" fill="none" stroke="#26262e"/>
+  <path fill="url(#minium)" d="M45.5 30 A7 7 0 0 1 59.5 32.5 L52 74.5 C49.5 88.5 77 83 103 72 Q97 78 85 84 L100 80 Q93 86 76 92 L90 89 C56 105 33 99 38 71 Z"/>
+</svg>
